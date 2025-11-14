@@ -1,0 +1,12 @@
+# Ignore PostgreSQL data directory
+postgres_data/
+
+# Ignore vocabulary files (large downloads from ATHENA)
+vocabulary_files/*.csv
+vocabulary_files/*.txt
+vocabulary_files/*.zip
+
+# Keep the directory structure
+!vocabulary_files/.gitkeep
+!postgres_data/.gitkeep
+

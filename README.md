@@ -12,7 +12,8 @@
     - [2. Generate Synthetic Data](#2-generate-synthetic-data)
     - [3. Test Models](#3-test-models)
     - [4. Test Analytics](#4-test-analytics)
-    - [5. Stopping and Cleaning Up](#5-stopping-and-cleaning-up)
+    - [5. Setup ATLAS (OMOP Vocabularies)](#5-setup-atlas-omop-vocabularies)
+    - [6. Stopping and Cleaning Up](#6-stopping-and-cleaning-up)
 4. [Troubleshooting](#troubleshooting)
 5. [Model Development](#model-development)
 6. [Development](#development)
@@ -28,6 +29,7 @@ It is under active development, and currently supports the following features vi
 
 - Synthetic patient data generation with [Synthea](https://synthea.mitre.org/).
 - Internal FHIR data storage and cohort management with [HAPI FHIR](https://hapifhir.io/).
+- OMOP Common Data Model (CDM) vocabulary exploration with [OHDSI ATLAS](https://github.com/OHDSI/Atlas).
 - Data summary statistics and querying.
 - Predictive analytics, supporting health risk models and synthetic data generation with GAN and similar models.
 
@@ -55,6 +57,12 @@ CHARMTwinsight is designed as a microservices architecture managed with `docker 
 
 **`model_server_db`**: MongoDB database for storing metadata on hosted models.
 
+**`atlas`**: OHDSI ATLAS web interface for exploring OMOP Common Data Model vocabularies and defining cohorts.
+
+**`webapi`**: OHDSI WebAPI providing RESTful backend for ATLAS.
+
+**`atlas_db`**: PostgreSQL database with OMOP CDM 5.3 schema, vocabularies, and WebAPI configuration.
+
 
 ## Installation and Usage
 
@@ -79,8 +87,13 @@ The `build_all.sh` script builds both the application images and the built-in ML
 
 **Access Points:**
 - API Documentation: http://localhost:8000/docs
+- HAPI FHIR Server: http://localhost:8080
+- ATLAS (OMOP Vocabularies): http://localhost:8006/atlas/
+- WebAPI (ATLAS Backend): http://localhost:8007/WebAPI/info
 
 All built-in models (IrisModel, CoxCOPDModel, DPCGANSModel) will be automatically available.
+
+**Note:** ATLAS requires vocabulary files to be loaded separately. See [Setup ATLAS](#5-setup-atlas-omop-vocabularies) below.
 
 
 ### 2. Generate Synthetic Data
@@ -119,7 +132,40 @@ Summary statistics about generated patient data are available under endpoints at
 stat_server_py/test_stats.sh
 ```
 
-### 5. Stopping and Cleaning Up
+### 5. Setup ATLAS (OMOP Vocabularies)
+
+ATLAS provides a web interface for exploring OMOP standardized medical vocabularies. The database and application start automatically, but vocabularies must be loaded separately.
+
+**Access ATLAS:** http://localhost:8006/atlas/
+
+#### First-Time Setup
+
+1. **Configure ATLAS** (one-time, ~1 minute):
+   ```bash
+   # working dir: app/atlas
+   ./setup_atlas.sh
+   ```
+   This configures the data source, permissions, and admin user.
+
+2. **Download OMOP Vocabularies** (one-time, ~500MB download):
+   - Visit [ATHENA](https://athena.ohdsi.org/) and create an account
+   - Download the vocabulary bundle (includes SNOMED, RxNorm, LOINC, etc.)
+   - Extract the CSV files to `app/atlas/vocabulary_files/`
+
+3. **Load Vocabularies** (one-time, ~15 minutes):
+   ```bash
+   # working dir: app/atlas
+   ./load_vocabulary_docker.sh
+   ```
+
+4. **Access ATLAS:**
+   - Open http://localhost:8006/atlas/
+   - Click "Search" to browse 5.8M medical concepts
+   - Try searching: "diabetes", "hypertension", "acetaminophen"
+
+**Note:** Vocabulary data persists in `app/atlas/postgres_data/` and won't be deleted by normal restarts. Only `docker_clean.sh` removes it (requiring reload). See `app/atlas/DATA_PERSISTENCE.md` for details.
+
+### 6. Stopping and Cleaning Up
 
 #### Basic Stop
 To stop the application but keep generated/imported FHIR data:
@@ -139,12 +185,18 @@ docker compose down
 # Remove stored FHIR data (optional - this data takes time to regenerate)
 rm -rf hapi/postgres_data/*
 
+# Remove ATLAS/OMOP data (optional - vocabularies take time to reload)
+rm -rf atlas/postgres_data/*
+
 # For a completely fresh start, you can also remove model metadata
 # (models will be automatically re-registered on next startup)
 docker volume rm app_shared_tmp 2>/dev/null || true
 ```
 
-**Note:** The FHIR database data is persisted in `hapi/postgres_data/` to avoid having to regenerate synthetic patients every time. Model metadata is stored in MongoDB and will be automatically recreated when you restart.
+**Note:** 
+- FHIR database data persists in `hapi/postgres_data/` (avoid regenerating synthetic patients)
+- ATLAS vocabulary data persists in `atlas/postgres_data/` (avoid 15min reload)
+- Model metadata is stored in MongoDB and automatically recreates on restart
 
 #### Nuclear Option (Use with Caution)
 If you're experiencing persistent Docker issues, you can use the cleanup script:
@@ -242,8 +294,11 @@ For development purposes, each service is exposed to the localhost on independen
 - stat_server_r: localhost:8002
 - synthea_server: localhost:8003
 - model_server: localhost:8004
+- atlas: http://localhost:8006/atlas/
+- webapi: http://localhost:8007/WebAPI/
+- atlas_db: localhost:5433 (PostgreSQL user: atlas_user, db: ohdsi)
 
-*The HAPI server in particular is useful for browsing FHIR data and testing ad-hoc queries.*
+*The HAPI server in particular is useful for browsing FHIR data and testing ad-hoc queries. ATLAS provides vocabulary exploration and cohort definition capabilities once vocabularies are loaded.*
 
 Individual services can be rapidly iterated on even if they depend on others.
 After the application has been initialized and databases populated, a typical workflow would be:
@@ -273,6 +328,7 @@ A common development loop is thus simply `docker compose build --with-dependenci
 ### Additional Documentation
 - [`DOCKER_TIPS.md`](DOCKER_TIPS.md): Comprehensive Docker troubleshooting guide for beginners
 - [`model-templates/`](model-templates/): Templates and guides for developing new models
+- [`app/atlas/`](app/atlas/): ATLAS advanced configuration and data persistence guides
 
 ### Useful Scripts
 The `scripts` folder contains a few useful scripts:

@@ -28,3 +28,16 @@ services:
       - "8005:80"
     environment:
       - VITE_API_BASE=http://localhost:8000  # Use localhost for development access
+
+  # OHDSI ATLAS development ports (already exposed in main compose file)
+  atlas_db:
+    ports:
+      - "5433:5432"
+
+  webapi:
+    ports:
+      - "8007:8080"
+
+  atlas:
+    ports:
+      - "8006:8080"
