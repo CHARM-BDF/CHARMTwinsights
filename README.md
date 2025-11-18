@@ -27,9 +27,10 @@ CHARMTwinsight is part of the [CHARM](https://github.com/CHARM-BDF/) suite of to
 
 It is under active development, and currently supports the following features via REST API:
 
-- Synthetic patient data generation with [Synthea](https://synthea.mitre.org/).
+- Synthetic patient data generation with [Synthea](https://synthea.mitre.org/), with dual export to FHIR and OMOP CDM formats.
 - Internal FHIR data storage and cohort management with [HAPI FHIR](https://hapifhir.io/).
-- OMOP Common Data Model (CDM) vocabulary exploration with [OHDSI ATLAS](https://github.com/OHDSI/Atlas).
+- OMOP Common Data Model (CDM) data storage and vocabulary exploration with [OHDSI ATLAS](https://github.com/OHDSI/Atlas).
+- Cross-database patient linking between FHIR and OMOP formats.
 - Data summary statistics and querying.
 - Predictive analytics, supporting health risk models and synthetic data generation with GAN and similar models.
 
@@ -47,7 +48,15 @@ CHARMTwinsight is designed as a microservices architecture managed with `docker 
 
 **`hapi_db`**: Postgres database providing storage for HAPI.
 
-**`synthea_server`**: REST API frontend to the Synthea synthetic data generator; generates FHIR data and corresponding cohort IDs for storage in HAPI.
+**`synthea_server`**: REST API frontend to the Synthea synthetic data generator; generates both FHIR and CSV data with corresponding cohort IDs for dual storage in HAPI FHIR and OMOP CDM.
+
+**`synthea2omop`**: ETL service that converts Synthea CSV output to OMOP Common Data Model format and loads it into `atlas_db`.
+
+**`atlas_db`**: PostgreSQL database storing OMOP CDM data, vocabularies, and cross-reference tables linking FHIR patients to OMOP persons.
+
+**`webapi`**: OHDSI WebAPI providing RESTful access to OMOP CDM data for ATLAS frontend.
+
+**`atlas`**: OHDSI ATLAS web interface for exploring OMOP vocabularies, defining cohorts, and analyzing observational health data.
 
 **`stat_server_r`**: REST API for R-based analytics (summary statistics etc.) on stored FHIR or other data. Uses `plumbr` and `fhircrackr` R libraries, amongst others.
 
@@ -90,6 +99,7 @@ The `build_all.sh` script builds both the application images and the built-in ML
 - HAPI FHIR Server: http://localhost:8080
 - ATLAS (OMOP Vocabularies): http://localhost:8006/atlas/
 - WebAPI (ATLAS Backend): http://localhost:8007/WebAPI/info
+- Synthea2OMOP ETL Service: http://localhost:8008 (internal service)
 
 All built-in models (IrisModel, CoxCOPDModel, DPCGANSModel) will be automatically available.
 
@@ -110,7 +120,11 @@ A testing script demonstrates this (retrying until the Synthea and HAPI services
 synthea_server/gen_patients.sh
 ```
 
-These data are pushed to the FHIR server accessible at `http://localhost:8080` for development purposes.
+These data are pushed to both:
+- **HAPI FHIR server** at `http://localhost:8080` for FHIR-based queries and analytics
+- **ATLAS/OMOP database** for standardized vocabulary exploration and observational studies
+
+Patient records are automatically synchronized across both systems, with cross-reference mappings stored in `atlas_db` for seamless querying. See `app/synthea2omop/README.md` for details on the ETL process and cross-database queries.
 
 ### 3. Test Models
 

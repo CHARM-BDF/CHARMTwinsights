@@ -21,7 +21,10 @@ Thumbs.db
 # Large files and directories (e.g., Synthea-generated data)
 tools/output/
 app/hapi/postgres_data/
+app/atlas/postgres_data/
 scripts/mimic_data/
+synthea-output/
+output/
 
 # rstudio stuff
 *.Rproj*

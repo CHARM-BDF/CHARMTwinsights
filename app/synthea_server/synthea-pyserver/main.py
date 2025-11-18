@@ -18,6 +18,7 @@ from datetime import datetime
 import random
 import csv
 import threading
+import docker
 
 # Create a logger
 logging.basicConfig(level=logging.INFO)
@@ -259,18 +260,11 @@ async def run_synthea(num_patients, num_years, min_age=0, max_age=140, gender="b
         "--exporter.years_of_history", str(num_years)
     ]
     
-    # Handle exporter format
-    if exporter == "csv":
-        cmd.append("--exporter.csv.export")
-        cmd.append("true")
-    elif exporter == "fhir":
-        cmd.append("--exporter.fhir.export")
-        cmd.append("true")
-    else:
-        # Default to FHIR if invalid exporter is provided
-        cmd.append("--exporter.fhir.export")
-        cmd.append("true")
-        exporter = "fhir"
+    # Always generate both FHIR and CSV for dual upload to HAPI and OMOP
+    cmd.append("--exporter.fhir.export")
+    cmd.append("true")
+    cmd.append("--exporter.csv.export")
+    cmd.append("true")
     
     # Handle age parameters
     if min_age != 0 or max_age != 140:
@@ -320,14 +314,22 @@ async def run_synthea(num_patients, num_years, min_age=0, max_age=140, gender="b
             error_msg += f": {stderr.decode()}"
         raise subprocess.CalledProcessError(process.returncode, cmd, stderr)
     
-    # Determine the output directory based on the exporter
-    output_dir = os.path.join(temp_dir, exporter)
-    if not os.path.isdir(output_dir):
-        # Try to find what directory was actually created
+    # Get both FHIR and CSV output directories
+    fhir_dir = os.path.join(temp_dir, "fhir")
+    csv_dir = os.path.join(temp_dir, "csv")
+    
+    # Verify both directories exist
+    if not os.path.isdir(fhir_dir):
         possible_dirs = [d for d in os.listdir(temp_dir) if os.path.isdir(os.path.join(temp_dir, d))]
-        logger.error(f"Expected directory '{exporter}' not found. Available directories: {possible_dirs}")
-        raise Exception(f"{exporter.upper()} output directory not found!")
-    return temp_dir, output_dir
+        logger.error(f"FHIR output directory not found. Available directories: {possible_dirs}")
+        raise Exception("FHIR output directory not found!")
+    
+    if not os.path.isdir(csv_dir):
+        possible_dirs = [d for d in os.listdir(temp_dir) if os.path.isdir(os.path.join(temp_dir, d))]
+        logger.error(f"CSV output directory not found. Available directories: {possible_dirs}")
+        raise Exception("CSV output directory not found!")
+    
+    return temp_dir, fhir_dir, csv_dir
 
 # tags are organized as system: code, like {"urn:charm:cohort": "cohortA", "urn:charm:datatype": "synthetic"}
 
@@ -672,6 +674,212 @@ def upsert_group(hapi_url, cohort_id, new_patient_ids, tags):
     return r.text
 
 
+def _call_omop_etl_sync(csv_dir: str, job_id: str, chunk_id: int, cohort_id: str = None) -> dict:
+    """
+    Synchronous function to call synthea2omop service - sends ALL CSV files over network
+    
+    Args:
+        csv_dir: Path to directory containing Synthea CSV files  
+        job_id: Job ID for logging
+        chunk_id: Chunk ID for logging
+        cohort_id: Optional cohort identifier
+        
+    Returns:
+        Dict with 'omop_person_ids' and 'uuid_to_person_id_map'
+    """
+    synthea2omop_url = "http://synthea2omop:8000"
+    
+    # List of expected Synthea CSV files
+    expected_files = [
+        'patients.csv', 'encounters.csv', 'conditions.csv', 'procedures.csv',
+        'medications.csv', 'observations.csv', 'allergies.csv', 'immunizations.csv'
+    ]
+    
+    patients_csv_path = os.path.join(csv_dir, "patients.csv")
+    if not os.path.exists(patients_csv_path):
+        raise Exception(f"patients.csv not found in {csv_dir}")
+    
+    try:
+        logger.info(f"Job {job_id} chunk {chunk_id}: Sending comprehensive CSV bundle to OMOP ETL service")
+        
+        # Collect all available CSV files
+        files_to_send = {}
+        data = {}
+        
+        for filename in expected_files:
+            csv_path = os.path.join(csv_dir, filename)
+            if os.path.exists(csv_path):
+                # Open file and add to files dict
+                files_to_send[filename.replace('.csv', '_csv')] = (filename, open(csv_path, 'rb'), 'text/csv')
+                logger.debug(f"Adding {filename} to upload")
+        
+        if cohort_id:
+            data['cohort_id'] = cohort_id
+        
+        try:
+            response = requests.post(
+                f"{synthea2omop_url}/etl",
+                files=files_to_send,
+                data=data,
+                timeout=600  # 10 minute timeout for comprehensive ETL
+            )
+            response.raise_for_status()
+        finally:
+            # Close all opened files
+            for file_tuple in files_to_send.values():
+                file_tuple[1].close()
+        
+        result = response.json()
+        
+        if not result.get("success"):
+            raise Exception(f"ETL service returned failure: {result.get('message')}")
+        
+        logger.info(f"Job {job_id} chunk {chunk_id}: Successfully loaded {result['patients_loaded']} patients, "
+                   f"{result.get('conditions_loaded', 0)} conditions, "
+                   f"{result.get('procedures_loaded', 0)} procedures, "
+                   f"{result.get('medications_loaded', 0)} medications to OMOP")
+        
+        return {
+            "omop_person_ids": list(result["uuid_to_person_id_map"].values()),
+            "uuid_to_person_id_map": result["uuid_to_person_id_map"]
+        }
+        
+    except requests.Timeout:
+        logger.error(f"Job {job_id} chunk {chunk_id}: ETL service timeout after 10 minutes")
+        raise Exception("OMOP ETL service timeout")
+    except requests.RequestException as e:
+        logger.error(f"Job {job_id} chunk {chunk_id}: ETL service request failed: {str(e)}")
+        raise Exception(f"OMOP ETL service error: {str(e)}")
+    except Exception as e:
+        logger.error(f"Job {job_id} chunk {chunk_id}: Unexpected error calling OMOP ETL: {str(e)}")
+        raise
+
+
+async def load_csv_to_omop(csv_dir: str, job_id: str, chunk_id: int, cohort_id: str = None) -> dict:
+    """
+    Call synthea2omop service to load CSV files into OMOP CDM (async wrapper)
+    
+    Args:
+        csv_dir: Path to directory containing Synthea CSV files
+        job_id: Job ID for logging
+        chunk_id: Chunk ID for logging
+        cohort_id: Optional cohort identifier
+        
+    Returns:
+        Dict with 'omop_person_ids' and 'uuid_to_person_id_map'
+    """
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, _call_omop_etl_sync, csv_dir, job_id, chunk_id, cohort_id)
+
+
+def get_atlas_db_connection():
+    """Get PostgreSQL connection to atlas_db"""
+    import psycopg2
+    return psycopg2.connect(
+        host=os.environ.get('ATLAS_DB_HOST', 'atlas_db'),
+        port=int(os.environ.get('ATLAS_DB_PORT', '5432')),
+        database=os.environ.get('ATLAS_DB_NAME', 'ohdsi'),
+        user=os.environ.get('ATLAS_DB_USER', 'atlas_user'),
+        password=os.environ.get('ATLAS_DB_PASSWORD', 'atlas_password')
+    )
+
+
+def _store_fhir_omop_mappings_sync(uuid_to_person_map: dict):
+    """
+    Store FHIR UUID to OMOP person_id mappings in atlas_db (sync)
+    
+    Args:
+        uuid_to_person_map: Dict mapping FHIR UUIDs to OMOP person_ids
+    """
+    if not uuid_to_person_map:
+        logger.warning("No FHIR-OMOP mappings to store")
+        return
+    
+    try:
+        import psycopg2
+        conn = get_atlas_db_connection()
+        cur = conn.cursor()
+        
+        # Batch insert mappings
+        for fhir_uuid, person_id in uuid_to_person_map.items():
+            cur.execute("""
+                INSERT INTO cdm_schema.fhir_omop_map (fhir_uuid, omop_person_id)
+                VALUES (%s, %s)
+                ON CONFLICT (fhir_uuid) DO UPDATE 
+                SET omop_person_id = EXCLUDED.omop_person_id,
+                    updated_at = CURRENT_TIMESTAMP
+            """, (fhir_uuid, person_id))
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        
+        logger.info(f"Stored {len(uuid_to_person_map)} FHIR-OMOP mappings")
+        
+    except Exception as e:
+        logger.error(f"Failed to store FHIR-OMOP mappings: {str(e)}")
+        # Don't raise - this is a nice-to-have feature, not critical
+
+
+async def store_fhir_omop_mappings(uuid_to_person_map: dict):
+    """
+    Store FHIR UUID to OMOP person_id mappings in atlas_db
+    
+    Args:
+        uuid_to_person_map: Dict mapping FHIR UUIDs to OMOP person_ids
+    """
+    loop = asyncio.get_event_loop()
+    await loop.run_in_executor(None, _store_fhir_omop_mappings_sync, uuid_to_person_map)
+
+
+def _store_cohort_memberships_sync(cohort_id: str, omop_person_ids: list):
+    """
+    Store cohort memberships in atlas_db (sync)
+    
+    Args:
+        cohort_id: Cohort identifier
+        omop_person_ids: List of OMOP person_ids in this cohort
+    """
+    if not omop_person_ids:
+        logger.warning(f"No cohort memberships to store for cohort {cohort_id}")
+        return
+    
+    try:
+        import psycopg2
+        conn = get_atlas_db_connection()
+        cur = conn.cursor()
+        
+        # Batch insert memberships
+        for person_id in omop_person_ids:
+            cur.execute("""
+                INSERT INTO cdm_schema.cohort_membership (cohort_id, omop_person_id)
+                VALUES (%s, %s)
+                ON CONFLICT (cohort_id, omop_person_id) DO NOTHING
+            """, (cohort_id, person_id))
+        
+        conn.commit()
+        cur.close()
+        conn.close()
+        
+        logger.info(f"Stored {len(omop_person_ids)} cohort memberships for cohort {cohort_id}")
+        
+    except Exception as e:
+        logger.error(f"Failed to store cohort memberships: {str(e)}")
+        # Don't raise - this is a nice-to-have feature, not critical
+
+
+async def store_cohort_memberships(cohort_id: str, omop_person_ids: list):
+    """
+    Store cohort memberships in atlas_db
+    
+    Args:
+        cohort_id: Cohort identifier
+        omop_person_ids: List of OMOP person_ids in this cohort
+    """
+    loop = asyncio.get_event_loop()
+    await loop.run_in_executor(None, _store_cohort_memberships_sync, cohort_id, omop_person_ids)
+
+
 class SyntheaRequest(BaseModel):
     num_patients: int = Field(10, gt=0, le=100000, description="Number of patients to generate")
     num_years: int = Field(1, gt=0, le=100, description="Years of medical history per patient")
@@ -683,6 +891,7 @@ class SyntheaRequest(BaseModel):
     state: Optional[str] = Field(None, description="US state for patient generation")
     city: Optional[str] = Field(None, description="US city for patient generation (requires state)")
     use_population_sampling: bool = Field(True, description="Sample states by population if no state specified")
+    run_achilles: bool = Field(True, description="Automatically run Achilles analysis after data load")
     
     @field_validator('cohort_id')
     @classmethod
@@ -881,8 +1090,8 @@ async def process_generation_job(job_id: str):
                 remaining_chunks = len(chunks) - chunk_idx
                 job.estimated_remaining_seconds = int(avg_time_per_chunk * remaining_chunks)
             
-            # Generate chunk
-            temp_dir, output_dir = await run_synthea(
+            # Generate chunk (both FHIR and CSV)
+            temp_dir, fhir_dir, csv_dir = await run_synthea(
                 num_patients=chunk["num_patients"],
                 num_years=request_data["num_years"],
                 min_age=request_data["min_age"],
@@ -895,11 +1104,24 @@ async def process_generation_job(job_id: str):
             
             job.current_phase = f"Chunk {chunk['chunk_id']}/{len(chunks)}: Uploading to HAPI"
             
-            # Upload chunk
+            # Upload FHIR data to HAPI
             chunk_patient_ids = await upload_chunk_to_hapi(
-                output_dir, hapi_url, tagset, job_id, chunk["chunk_id"]
+                fhir_dir, hapi_url, tagset, job_id, chunk["chunk_id"]
             )
             all_patient_ids.update(chunk_patient_ids)
+            
+            # Load CSV data to OMOP CDM
+            logger.info(f"Job {job_id}: About to load chunk {chunk['chunk_id']} to OMOP, csv_dir={csv_dir}")
+            job.current_phase = f"Chunk {chunk['chunk_id']}/{len(chunks)}: Loading to OMOP"
+            try:
+                omop_result = await load_csv_to_omop(csv_dir, job_id, chunk["chunk_id"], request_data.get("cohort_id"))
+                
+                # OMOP ETL service handles both patient loading and cohort membership
+                # Mappings are stored in cdm_schema.fhir_omop_map and cdm_schema.cohort_membership
+                logger.info(f"Job {job_id}: Loaded chunk {chunk['chunk_id']} to OMOP successfully - {omop_result.get('uuid_to_person_id_map', {})}")
+            except Exception as e:
+                logger.error(f"Job {job_id}: Failed to load chunk {chunk['chunk_id']} to OMOP: {str(e)}")
+                # Continue processing - OMOP loading is supplementary to HAPI FHIR
             
             # Update cohort with current patient set after each chunk
             job.current_phase = f"Chunk {chunk['chunk_id']}/{len(chunks)}: Updating cohort"
@@ -935,6 +1157,43 @@ async def process_generation_job(job_id: str):
         }
         
         logger.info(f"Job {job_id} completed successfully: {len(all_patient_ids)} patients generated")
+        
+        # Trigger Achilles analysis if requested
+        if request_data.get("run_achilles", True):
+            logger.info(f"Job {job_id}: Triggering Achilles analysis in background")
+            try:
+                # Use Docker API to start Achilles container
+                client = docker.from_env()
+                
+                # Get the project name from environment (docker compose sets this)
+                project_name = os.getenv("COMPOSE_PROJECT_NAME", "app")
+                
+                # Start achilles container with same config as docker-compose
+                client.containers.run(
+                    image=f"{project_name}-achilles",
+                    name="achilles",
+                    detach=True,
+                    remove=True,
+                    network=f"{project_name}_default",
+                    environment={
+                        "DB_HOST": "atlas_db",
+                        "DB_PORT": "5432",
+                        "DB_NAME": "ohdsi",
+                        "DB_USER": "atlas_user",
+                        "DB_PASSWORD": "atlas_password",
+                        "CDM_SCHEMA": "cdm_schema",
+                        "VOCAB_SCHEMA": "vocabulary",
+                        "RESULTS_SCHEMA": "results",
+                        "ACHILLES_WATCH_MODE": "false"
+                    }
+                )
+                logger.info(f"Job {job_id}: Achilles analysis started successfully")
+            except docker.errors.ImageNotFound:
+                logger.warning(f"Job {job_id}: Achilles image not built yet (run: docker compose build achilles)")
+            except docker.errors.APIError as e:
+                logger.warning(f"Job {job_id}: Failed to trigger Achilles (non-fatal): {str(e)}")
+            except Exception as e:
+                logger.warning(f"Job {job_id}: Unexpected error triggering Achilles: {str(e)}")
         
     except Exception as e:
         job.status = "failed"

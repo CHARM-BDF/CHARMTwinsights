@@ -41,3 +41,7 @@ services:
   atlas:
     ports:
       - "8006:8080"
+
+  synthea2omop:
+    ports:
+      - "8008:8000"

@@ -38,20 +38,8 @@ rm -rf app/atlas/postgres_data/  # Direct deletion
 
 ## If You Need to Clean the Database
 
-### Option 1: Keep ATLAS, Clean Everything Else
-```bash
-cd app/
-docker compose down
 
-# Clean other services (but NOT atlas)
-rm -rf model_server_db_data/
-rm -rf hapi_db_data/
-# DON'T touch atlas/postgres_data/
-
-docker compose up -d
-```
-
-### Option 2: Fresh ATLAS Install
+### Fresh ATLAS Install
 If you need to completely reset ATLAS:
 
 ```bash

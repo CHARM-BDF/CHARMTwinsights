@@ -89,6 +89,9 @@ services:
     depends_on:
       - hapi
     build: ./synthea_server
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock  # For triggering Achilles
+      # Note: Removed .:/app mount as it was hiding container files like pyproject.toml
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
@@ -203,6 +206,47 @@ services:
       - ./atlas/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
       - "8006:8080"
+
+
+  synthea2omop:
+    build: ./synthea2omop
+    container_name: synthea2omop
+    depends_on:
+      atlas_db:
+        condition: service_healthy
+    environment:
+      DB_HOST: atlas_db
+      DB_PORT: 5432
+      DB_NAME: ohdsi
+      DB_USER: atlas_user
+      DB_PASSWORD: atlas_password
+      CDM_SCHEMA: cdm_schema
+      VOCAB_SCHEMA: vocabulary
+    ports:
+      - "8008:8000"
+    restart: unless-stopped
+
+  achilles:
+    build: ./achilles
+    container_name: achilles
+    depends_on:
+      atlas_db:
+        condition: service_healthy
+      synthea2omop:
+        condition: service_started
+    environment:
+      DB_HOST: atlas_db
+      DB_PORT: 5432
+      DB_NAME: ohdsi
+      DB_USER: atlas_user
+      DB_PASSWORD: atlas_password
+      CDM_SCHEMA: cdm_schema
+      VOCAB_SCHEMA: vocabulary
+      RESULTS_SCHEMA: results
+      ACHILLES_WATCH_MODE: "false"
+    restart: "no"  # Run once and exit
+    profiles:
+      - achilles  # Optional profile - run manually with: docker compose --profile achilles up achilles
 
 
 configs:
