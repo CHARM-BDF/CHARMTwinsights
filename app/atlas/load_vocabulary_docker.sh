@@ -117,7 +117,7 @@ SQL
 
 echo ""
 echo "Next steps:"
-echo "  1. Refresh ATLAS in your browser: http://localhost:8006/atlas/"
+echo "  1. Refresh ATLAS in your browser: http://localhost:8010/atlas/"
 echo "  2. Try searching for concepts like 'diabetes' or 'hypertension'"
 echo "  3. The search feature should now be accessible!"
 echo ""

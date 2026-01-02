@@ -1,0 +1,26 @@
+[tool.poetry]
+name = "omop-etl-server"
+version = "0.1.0"
+description = "FHIR to OMOP CDM ETL service for CHARMTwinsights"
+authors = ["CHARMTwinsights Team"]
+readme = "README.md"
+
+packages = [
+    { include = "omop_etl_server" }
+]
+
+[tool.poetry.dependencies]
+python = ">=3.11,<3.14"
+fastapi = ">=0.115.0,<1.0.0"
+uvicorn = ">=0.30.0,<1.0.0"
+psycopg2-binary = ">=2.9.9,<3.0.0"
+requests = ">=2.31.0,<3.0.0"
+pydantic = ">=2.5.0,<3.0.0"
+pydantic-settings = ">=2.1.0,<3.0.0"
+
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+
+

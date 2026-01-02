@@ -101,7 +101,7 @@ This will:
 Open your browser and go to:
 
 ```
-http://localhost:8006/atlas/
+http://localhost:8010/atlas/
 ```
 
 You should see the ATLAS interface!
@@ -197,7 +197,7 @@ If ports are already in use:
 
 ```bash
 # Check what's using ATLAS ports
-lsof -i :8006
+lsof -i :8010
 lsof -i :8007
 lsof -i :5433
 
@@ -234,7 +234,7 @@ Once you have clinical data, you can:
 
 ## Summary of Ports
 
-- **ATLAS Frontend**: http://localhost:8006/atlas/
+- **ATLAS Frontend**: http://localhost:8010/atlas/
 - **WebAPI**: http://localhost:8007/WebAPI/
 - **PostgreSQL**: localhost:5433
   - Database: `ohdsi`

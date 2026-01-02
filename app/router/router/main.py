@@ -7,6 +7,7 @@ import httpx
 from .routers import synthea
 from .routers import modeling
 from .routers import stat_server_py
+from .routers import omop_etl
 from .config import settings
 
 logging.basicConfig(
@@ -34,6 +35,7 @@ app.add_middleware(
 app.include_router(synthea.router)
 app.include_router(modeling.router)
 app.include_router(stat_server_py.router)
+app.include_router(omop_etl.router)
 
 @app.get("/health")
 async def health_check():
@@ -46,7 +48,8 @@ async def health_check():
             "stat_server_r": "http://stat_server_r:8000/health",
             "synthea_server": f"{settings.synthea_server_url}/health",
             "hapi_fhir": "http://hapi:8080/fhir/$meta",
-            "model_server_db": "mongodb://model_server_db:27017/"
+            "model_server_db": "mongodb://model_server_db:27017/",
+            "omop_etl_server": f"{settings.omop_etl_server_url}/health"
         }
         
         dependencies = {}

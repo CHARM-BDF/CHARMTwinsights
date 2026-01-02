@@ -171,6 +171,6 @@ echo "  Vocabularies loaded: $(echo $VOCAB_COUNT | xargs)"
 echo ""
 echo "Next steps:"
 echo "  1. Run the configure_source.sh script to register the data source with WebAPI"
-echo "  2. Access ATLAS at http://localhost:8006"
+echo "  2. Access ATLAS at http://localhost:8010"
 echo ""
 

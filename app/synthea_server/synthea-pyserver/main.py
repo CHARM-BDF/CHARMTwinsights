@@ -23,6 +23,9 @@ import threading
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# OMOP ETL Server URL
+OMOP_ETL_URL = os.environ.get('OMOP_ETL_URL', 'http://omop_etl_server:8000')
+
 app = FastAPI()
 
 # In-memory job storage with thread safety
@@ -172,6 +175,14 @@ async def health_check():
         except Exception as e:
             hapi_error = str(e)
         
+        # Test OMOP ETL server connection (optional dependency)
+        omop_etl_connected = False
+        omop_etl_error = None
+        try:
+            omop_etl_connected = check_omop_etl_available()
+        except Exception as e:
+            omop_etl_error = str(e)
+        
         return {
             "status": service_status,
             "service": "synthea_server",
@@ -192,6 +203,12 @@ async def health_check():
                     "connected": hapi_connected,
                     "url": hapi_url,
                     "error": hapi_error if not hapi_connected else None
+                },
+                "omop_etl": {
+                    "connected": omop_etl_connected,
+                    "url": OMOP_ETL_URL,
+                    "error": omop_etl_error if not omop_etl_connected else None,
+                    "note": "Optional service for OMOP CDM integration"
                 }
             }
         }
@@ -218,9 +235,54 @@ async def health_check():
                     "connected": False,
                     "url": "http://hapi:8080/fhir",
                     "error": "Health check failed"
-                }
+                },
+                "omop_etl": {
+                    "connected": False,
+                    "url": OMOP_ETL_URL,
+                    "error": "Health check failed"
             }
         }
+        }
+
+
+@app.post("/achilles/run")
+async def run_achilles():
+    """Trigger an ACHILLES data characterization run.
+    
+    This endpoint triggers the OMOP ETL service to run ACHILLES analysis
+    on all loaded OMOP data. The analysis runs in the background.
+    """
+    if not check_omop_etl_available():
+        raise HTTPException(
+            status_code=503, 
+            detail="OMOP ETL service is not available. ACHILLES requires the OMOP ETL service."
+        )
+    
+    success, message = trigger_achilles_run()
+    
+    if success:
+        return {"status": "success", "message": message}
+    else:
+        raise HTTPException(status_code=500, detail=message)
+
+
+@app.get("/achilles/status")
+async def get_achilles_status():
+    """Get the status of the current or last ACHILLES run."""
+    if not check_omop_etl_available():
+        raise HTTPException(
+            status_code=503,
+            detail="OMOP ETL service is not available"
+        )
+    
+    try:
+        response = requests.get(f"{OMOP_ETL_URL}/achilles/status", timeout=10)
+        if response.status_code == 200:
+            return response.json()
+        else:
+            raise HTTPException(status_code=response.status_code, detail=response.text)
+    except requests.RequestException as e:
+        raise HTTPException(status_code=503, detail=f"Error contacting OMOP ETL service: {str(e)}")
 
 
 async def run_synthea(num_patients, num_years, min_age=0, max_age=140, gender="both", exporter="fhir", state=None, city=None):
@@ -605,6 +667,81 @@ def post_bundle(json_file, hapi_url, tags: dict[str, str] = None): # returns (su
         return False, error_info, None
     
 
+def send_bundle_to_omop_etl(json_file: str, cohort_id: str) -> tuple[bool, str]:
+    """Send a FHIR bundle to the OMOP ETL service for transformation.
+    
+    Args:
+        json_file: Path to the JSON file containing the FHIR Bundle
+        cohort_id: The cohort ID to associate with this data
+        
+    Returns:
+        Tuple of (success, message)
+    """
+    try:
+        with open(json_file, "r") as f:
+            bundle = json.load(f)
+        
+        payload = {
+            "bundle": bundle,
+            "cohort_id": cohort_id
+        }
+        
+        response = requests.post(
+            f"{OMOP_ETL_URL}/etl/bundle",
+            json=payload,
+            headers={"Content-Type": "application/json"},
+            timeout=120  # 2 minute timeout for large bundles
+        )
+        
+        if response.status_code == 200:
+            result = response.json()
+            logger.info(f"OMOP ETL successful for bundle: {result.get('processing_stats', {})}")
+            return True, "Bundle processed successfully"
+        else:
+            error_msg = f"OMOP ETL failed with status {response.status_code}: {response.text}"
+            logger.error(error_msg)
+            return False, error_msg
+            
+    except requests.Timeout:
+        error_msg = "OMOP ETL request timed out"
+        logger.error(error_msg)
+        return False, error_msg
+    except Exception as e:
+        error_msg = f"OMOP ETL error: {str(e)}"
+        logger.error(error_msg)
+        return False, error_msg
+
+
+def check_omop_etl_available() -> bool:
+    """Check if the OMOP ETL service is available."""
+    try:
+        response = requests.get(f"{OMOP_ETL_URL}/health", timeout=5)
+        return response.status_code == 200
+    except Exception:
+        return False
+
+
+def trigger_achilles_run() -> tuple[bool, str]:
+    """Trigger an ACHILLES run on the OMOP ETL service.
+    
+    Returns:
+        Tuple of (success, message)
+    """
+    try:
+        response = requests.post(
+            f"{OMOP_ETL_URL}/achilles/run",
+            timeout=10
+        )
+        
+        if response.status_code == 200:
+            result = response.json()
+            return True, f"ACHILLES run started: {result.get('status', 'unknown')}"
+        else:
+            return False, f"Failed to start ACHILLES: {response.text}"
+    except Exception as e:
+        return False, f"Error triggering ACHILLES: {str(e)}"
+    
+
 def upsert_group(hapi_url, cohort_id, new_patient_ids, tags):
     """ Upserts a FHIR Group resource with the given cohort ID and patient IDs.
     If the Group already exists, it merges the new patient IDs with existing members.
@@ -893,11 +1030,12 @@ async def process_generation_job(job_id: str):
                 city=chunk["city"]
             )
             
-            job.current_phase = f"Chunk {chunk['chunk_id']}/{len(chunks)}: Uploading to HAPI"
+            job.current_phase = f"Chunk {chunk['chunk_id']}/{len(chunks)}: Uploading to HAPI and OMOP"
             
-            # Upload chunk
+            # Upload chunk to HAPI and OMOP ETL
             chunk_patient_ids = await upload_chunk_to_hapi(
-                output_dir, hapi_url, tagset, job_id, chunk["chunk_id"]
+                output_dir, hapi_url, tagset, job_id, chunk["chunk_id"], 
+                cohort_id=request_data["cohort_id"]
             )
             all_patient_ids.update(chunk_patient_ids)
             
@@ -943,8 +1081,8 @@ async def process_generation_job(job_id: str):
         job.current_phase = "failed"
         logger.error(f"Job {job_id} failed: {str(e)}", exc_info=True)
 
-async def upload_chunk_to_hapi(output_dir: str, hapi_url: str, tags: dict, job_id: str, chunk_id: int) -> Set[str]:
-    """Upload a chunk's generated files to HAPI server"""
+async def upload_chunk_to_hapi(output_dir: str, hapi_url: str, tags: dict, job_id: str, chunk_id: int, cohort_id: str = None) -> Set[str]:
+    """Upload a chunk's generated files to HAPI server and optionally to OMOP ETL"""
     # Get all JSON files
     special_files = sorted(glob.glob(os.path.join(output_dir, "practitionerInformation*.json"))) + \
                     sorted(glob.glob(os.path.join(output_dir, "hospitalInformation*.json")))
@@ -952,6 +1090,13 @@ async def upload_chunk_to_hapi(output_dir: str, hapi_url: str, tags: dict, job_i
     patient_files = [f for f in all_files if f not in special_files]
     
     patient_ids = set()
+    
+    # Check if OMOP ETL is available
+    omop_etl_available = check_omop_etl_available()
+    if omop_etl_available:
+        logger.info(f"Job {job_id} chunk {chunk_id}: OMOP ETL service available, will send data")
+    else:
+        logger.info(f"Job {job_id} chunk {chunk_id}: OMOP ETL service not available, skipping OMOP transformation")
     
     # Upload special files first (if any)
     for json_file in special_files:
@@ -972,6 +1117,13 @@ async def upload_chunk_to_hapi(output_dir: str, hapi_url: str, tags: dict, job_i
                 success, error_info, new_patient_ids = post_bundle(json_file, hapi_url, tags=tags)
                 if success and new_patient_ids:
                     patient_ids.update(new_patient_ids)
+                    
+                    # Send to OMOP ETL if available
+                    if omop_etl_available and cohort_id:
+                        omop_success, omop_msg = send_bundle_to_omop_etl(json_file, cohort_id)
+                        if not omop_success:
+                            logger.warning(f"Job {job_id} chunk {chunk_id}: OMOP ETL failed for {os.path.basename(json_file)}: {omop_msg}")
+                    
                     break  # Success
                 elif not success:
                     if retry < max_retries - 1:

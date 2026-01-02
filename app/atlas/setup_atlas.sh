@@ -26,7 +26,7 @@ echo ""
 echo "Waiting for WebAPI to initialize (this may take 2-3 minutes)..."
 sleep 30
 for i in {1..12}; do
-  if curl -s http://localhost:8006/WebAPI/info > /dev/null 2>&1; then
+  if curl -s http://localhost:8010/WebAPI/info > /dev/null 2>&1; then
     echo "✓ WebAPI ready"
     break
   fi
@@ -105,7 +105,7 @@ echo "=========================================="
 echo "Setup Complete!"
 echo "=========================================="
 echo ""
-echo "ATLAS is ready at: http://localhost:8006/atlas/"
+echo "ATLAS is ready at: http://localhost:8010/atlas/"
 echo ""
 echo "Next step: Load vocabularies with ./load_vocabulary_docker.sh"
 echo "(Skip if you already have vocabularies loaded)"

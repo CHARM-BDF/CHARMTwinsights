@@ -40,4 +40,8 @@ services:
 
   atlas:
     ports:
-      - "8006:8080"
+      - "8010:8080"
+
+  omop_etl_server:
+    ports:
+      - "8009:8000"

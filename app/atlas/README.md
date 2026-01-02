@@ -22,7 +22,7 @@ ATLAS is a web-based tool developed by the OHDSI community for:
 - Designing and executing observational studies
 
 This integration includes:
-- **ATLAS Frontend** (port 8006): Web interface
+- **ATLAS Frontend** (port 8010): Web interface
 - **WebAPI** (port 8007): RESTful API backend
 - **PostgreSQL Database** (port 5433): OMOP CDM 5.3 database
 
@@ -30,7 +30,7 @@ This integration includes:
 
 ```
 ┌─────────────┐
-│   ATLAS     │ ← Web UI (localhost:8006)
+│   ATLAS     │ ← Web UI (localhost:8010)
 │  Frontend   │
 └──────┬──────┘
        │
@@ -145,7 +145,7 @@ This script will:
 Open your browser and navigate to:
 
 ```
-http://localhost:8006/atlas/
+http://localhost:8010/atlas/
 ```
 
 You should see the ATLAS interface. Click on "Data Sources" in the left sidebar to verify your source is available.
@@ -219,8 +219,8 @@ The ATLAS services are configured in `docker-compose.yml`:
 
 **atlas:**
 - Image: ohdsi/atlas:2.12.0
-- Port: 8006 (host) → 8080 (container)
-- URL: http://localhost:8006/atlas/
+- Port: 8010 (host) → 8080 (container)
+- URL: http://localhost:8010/atlas/
 - Configuration: Points to webapi service
 
 ## Directory Structure
@@ -251,7 +251,7 @@ atlas/
 **Solutions:**
 1. Check port conflicts:
    ```bash
-   lsof -i :8006    # ATLAS
+   lsof -i :8010    # ATLAS
    lsof -i :8007    # WebAPI
    lsof -i :5433    # PostgreSQL
    ```
