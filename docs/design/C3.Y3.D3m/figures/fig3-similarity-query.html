@@ -1,0 +1,72 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Similarity Query Path</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;padding:0;background:#fff}
+svg{display:block;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.ex{fill:#f3f4f6;stroke:#9ca3af;stroke-width:1.5}
+.nw{fill:#e6f6f4;stroke:#0f766e;stroke-width:1.5}
+.st{fill:#fff;stroke:#6b7280;stroke-width:1.3}
+.opt{fill:#fff;stroke:#6b7280;stroke-width:1.3;stroke-dasharray:6 4}
+.lane{fill:#f9fafb;stroke:#e5e7eb;stroke-width:1}
+.ttl{font-size:15px;font-weight:700;fill:#1f2937}
+.ttl.n{fill:#0f766e}
+.lt{font-size:14px;font-weight:700;fill:#374151}
+.lt .g{font-weight:400;fill:#6b7280}
+.b1{font-size:13px;font-weight:700;fill:#1f2937}
+.bd{font-size:13px;fill:#1f2937}
+.sm{font-size:12px;fill:#6b7280}
+.lbl{font-size:12px;fill:#6b7280;font-style:italic}
+.ar{stroke:#4b5563;stroke-width:1.5;fill:none;marker-end:url(#ah)}
+</style></head><body>
+<svg width="1400" height="520" viewBox="0 0 1400 520" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/></marker></defs>
+
+<rect x="30" y="24" width="1340" height="64" rx="8" class="ex"/>
+<text x="50" y="62" class="bd"><tspan class="b1" style="font-size:15px">Search request</tspan><tspan dx="14">metric  ·  query (patient or vector)  ·  cohort (optional)  ·  k  ·  save_as (optional)</tspan></text>
+<rect x="30" y="130" width="160" height="360" rx="8" class="nw"/>
+<path d="M110,88 V128" class="ar"/>
+<text x="110.0" y="276.0" class="ttl n" text-anchor="middle">Query planner</text>
+<text x="110.0" y="308.0" class="sm" text-anchor="middle" style="fill:#1f2937">resolves the metric</text>
+<text x="110.0" y="330.0" class="sm" text-anchor="middle" style="fill:#1f2937">applies query</text>
+<text x="110.0" y="352.0" class="sm" text-anchor="middle" style="fill:#1f2937">transform</text>
+<text x="110.0" y="374.0" class="sm" text-anchor="middle" style="fill:#1f2937">picks its search</text>
+<rect x="1185" y="130" width="185" height="360" rx="8" class="nw"/>
+<text x="1201" y="168" class="ttl n">Results</text>
+<text x="1201" y="200" class="bd">· patient</text>
+<text x="1201" y="224" class="bd">· score</text>
+<text x="1201" y="248" class="bd">· privacy class</text>
+<line x1="1199" y1="276" x2="1356" y2="276" stroke="#a7d8d1"/>
+<text x="1201" y="300" class="lbl">returned, or saved</text>
+<text x="1201" y="319" class="lbl">as a new cohort</text>
+<rect x="210" y="130" width="750" height="165" rx="10" class="lane"/>
+<text x="226" y="158" class="lt">Lane A · Metric ‘motor-ped-cosine’<tspan class="g" dx="8">(768-d, cosine)</tspan></text>
+<rect x="225" y="178" width="200" height="92" rx="8" class="st"/>
+<text x="325.0" y="229.0" class="b1" text-anchor="middle">raw vectors</text>
+<rect x="480" y="178" width="200" height="92" rx="8" class="st"/>
+<text x="580.0" y="229.0" class="b1" text-anchor="middle">cosine HNSW index</text>
+<path d="M425,224.0 H478" class="ar"/>
+<rect x="735" y="178" width="200" height="92" rx="8" class="st"/>
+<text x="835.0" y="219.0" class="b1" text-anchor="middle">similarity =</text>
+<text x="835.0" y="239.0" class="bd" text-anchor="middle">1 − distance</text>
+<path d="M680,224.0 H733" class="ar"/>
+<path d="M190,224.0 H223" class="ar"/>
+<path d="M935,224.0 H1060" fill="none" stroke="#4b5563" stroke-width="1.5"/>
+<rect x="210" y="325" width="750" height="165" rx="10" class="lane"/>
+<text x="226" y="353" class="lt">Lane B · Metric ‘condition-profile-kl’<tspan class="g" dx="8">(50-d probabilities, KL)</tspan></text>
+<rect x="225" y="373" width="200" height="92" rx="8" class="st"/>
+<text x="325.0" y="414.0" class="b1" text-anchor="middle">log q</text>
+<text x="325.0" y="434.0" class="bd" text-anchor="middle">stored at write time</text>
+<rect x="480" y="373" width="200" height="92" rx="8" class="st"/>
+<text x="580.0" y="404.0" class="b1" text-anchor="middle">exact inner-product</text><text x="580.0" y="424.0" class="b1" text-anchor="middle">search</text>
+<text x="580.0" y="446.0" class="bd" text-anchor="middle">query p</text>
+<path d="M425,419.0 H478" class="ar"/>
+<rect x="735" y="373" width="200" height="92" rx="8" class="st"/>
+<text x="835.0" y="414.0" class="b1" text-anchor="middle">KL = Σ p log p</text>
+<text x="835.0" y="434.0" class="bd" text-anchor="middle">− ⟨p, log q⟩</text>
+<path d="M680,419.0 H733" class="ar"/>
+<path d="M190,419.0 H223" class="ar"/>
+<path d="M935,419.0 H1060" fill="none" stroke="#4b5563" stroke-width="1.5"/>
+<path d="M1060,224.0 V419.0" fill="none" stroke="#4b5563" stroke-width="1.5"/>
+<path d="M1060,321.5 H1183" class="ar"/>
+</svg></body></html>

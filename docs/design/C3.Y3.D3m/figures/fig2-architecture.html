@@ -1,0 +1,128 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>TwinSight Architecture</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;padding:0;background:#fff}
+svg{display:block;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.ex{fill:#f3f4f6;stroke:#9ca3af;stroke-width:1.5}
+.exn{fill:#f3f4f6;stroke:#0f766e;stroke-width:1.5}
+.nw{fill:#e6f6f4;stroke:#0f766e;stroke-width:1.5}
+.sub{fill:#fff;stroke:#0f766e;stroke-width:1}
+.subx{fill:#fff;stroke:#9ca3af;stroke-width:1}
+.grpbox{fill:none;stroke:#0f766e;stroke-width:1;stroke-dasharray:4 4}
+.ttl{font-size:15px;font-weight:700;fill:#1f2937}
+.ttl.n{fill:#0f766e}
+.bd{font-size:13px;fill:#1f2937}
+.sm{font-size:12px;fill:#1f2937}
+.lbl{font-size:12px;fill:#6b7280;paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}
+.grp{font-size:12px;font-weight:700;letter-spacing:.08em;fill:#6b7280}
+.ar{stroke:#4b5563;stroke-width:1.5;fill:none;marker-end:url(#ah)}
+.badge{fill:#fff;stroke:#0f766e;stroke-width:1}
+.badget{font-size:11.5px;font-weight:600;fill:#0f766e}
+</style></head>
+<body>
+<svg width="1400" height="720" viewBox="0 0 1400 720" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/></marker></defs>
+
+<!-- Legend -->
+<rect x="40" y="40" width="26" height="18" rx="4" class="ex"/>
+<text x="76" y="54" class="bd">Existing</text>
+<rect x="40" y="70" width="26" height="18" rx="4" class="nw"/>
+<text x="76" y="84" class="bd">New in v1.0</text>
+
+<!-- Clients (incl. MCP) -->
+<rect x="440" y="28" width="580" height="80" rx="8" class="ex"/>
+<text x="460" y="58" class="ttl">Clients</text>
+<text x="460" y="84" class="bd">researchers · applications</text>
+<rect x="720" y="42" width="284" height="52" rx="6" class="subx"/>
+<text x="736" y="64" class="bd" font-weight="700">MCP server</text>
+<text x="736" y="83" class="sm">AI agents</text>
+
+<!-- Router -->
+<rect x="440" y="150" width="580" height="60" rx="8" class="ex"/>
+<text x="730" y="174" class="ttl" text-anchor="middle">router</text>
+<text x="730" y="196" class="bd" text-anchor="middle">public REST API (FastAPI) · only external entry point</text>
+<path d="M730,108 V148" class="ar"/>
+
+<!-- Data column -->
+<text x="40" y="262" class="grp">DATA</text>
+<rect x="40" y="280" width="320" height="90" rx="8" class="ex"/>
+<text x="58" y="307" class="ttl">HAPI FHIR server + hapi_db</text>
+<text x="58" y="331" class="bd">system of record (Postgres)</text>
+<text x="58" y="352" class="bd">cohorts = FHIR meta.tag labels</text>
+<rect x="40" y="440" width="320" height="80" rx="8" class="ex"/>
+<text x="58" y="468" class="bd"><tspan font-weight="700">synthea_server</tspan> — synthetic</text>
+<text x="58" y="496" class="bd"><tspan font-weight="700">FHIR ingest</tspan> — external, DSTU2→R4</text>
+<path d="M200,440 V372" class="ar"/>
+<text x="208" y="410" class="lbl">load</text>
+<path d="M440,180 H200 V278" class="ar"/>
+<text x="320" y="172" class="lbl" text-anchor="middle">FHIR read/write</text>
+
+<!-- Model server -->
+<rect x="440" y="280" width="340" height="150" rx="8" class="exn"/>
+<text x="458" y="308" class="ttl">Model server</text>
+<rect x="696" y="292" width="72" height="22" rx="11" class="badge"/>
+<text x="732" y="307" class="badget" text-anchor="middle">extended</text>
+<text x="458" y="334" class="bd">hosts containerized models</text>
+<text x="458" y="364" class="bd"><tspan font-weight="600">standard I/O:</tspan> Cohort in ·</text>
+<text x="458" y="385" class="bd">PatientSet / Scores / Vectors out</text>
+<path d="M610,210 V278" class="ar"/>
+<text x="618" y="250" class="lbl">run model</text>
+
+<!-- Serialization -->
+<rect x="440" y="500" width="340" height="80" rx="8" class="nw"/>
+<text x="458" y="530" class="ttl n">Serialization service</text>
+<text x="458" y="555" class="bd">FHIR → event sequences (e.g. MEDS)</text>
+<path d="M610,430 V498" class="ar"/>
+<text x="618" y="470" class="lbl">serialize=true</text>
+<path d="M440,540 H400 V325 H362" class="ar"/>
+<text x="392" y="560" class="lbl" text-anchor="end">read FHIR</text>
+
+<!-- Similarity -->
+<rect x="900" y="280" width="250" height="150" rx="8" class="nw"/>
+<text x="916" y="306" class="ttl n">Similarity Service</text>
+<rect x="914" y="320" width="222" height="28" rx="6" class="sub"/>
+<text x="1025" y="339" class="sm" text-anchor="middle">metric + embedding registries</text>
+<rect x="914" y="354" width="222" height="28" rx="6" class="sub"/>
+<text x="1025" y="373" class="sm" text-anchor="middle">embed on cohort creation</text>
+<rect x="914" y="388" width="222" height="28" rx="6" class="sub"/>
+<text x="1025" y="407" class="sm" text-anchor="middle">index + search</text>
+<path d="M1020,195 H1080 V278" class="ar"/>
+<text x="1088" y="250" class="lbl">search</text>
+<path d="M900,355 H782" class="ar"/>
+<text x="841" y="346" class="lbl" text-anchor="middle">embed new</text>
+<text x="841" y="375" class="lbl" text-anchor="middle">cohorts</text>
+
+<!-- vector_db -->
+<rect x="1200" y="280" width="160" height="150" rx="8" class="nw"/>
+<text x="1216" y="308" class="ttl n">vector_db</text>
+<text x="1216" y="332" class="bd">Postgres +</text>
+<text x="1216" y="351" class="bd">pgvector</text>
+<text x="1216" y="380" class="sm">metrics, vectors,</text>
+<text x="1216" y="398" class="sm">indexes</text>
+<path d="M1150,355 H1198" class="ar"/>
+
+<!-- Registries band -->
+<rect x="840" y="480" width="520" height="210" rx="10" class="grpbox"/>
+<text x="856" y="502" class="grp" style="fill:#0f766e">REGISTRIES</text>
+<rect x="852" y="514" width="160" height="164" rx="8" class="exn"/>
+<text x="866" y="540" class="ttl">Model</text>
+<text x="866" y="559" class="ttl">Registry</text>
+<text x="866" y="584" class="sm">containerized models,</text>
+<text x="866" y="602" class="sm">LinkML I/O specs</text>
+<rect x="862" y="620" width="140" height="44" rx="10" class="badge"/>
+<text x="932" y="638" class="badget" text-anchor="middle">extended:</text>
+<text x="932" y="655" class="badget" text-anchor="middle">cohort I/O types</text>
+<rect x="1020" y="514" width="160" height="164" rx="8" class="nw"/>
+<text x="1034" y="540" class="ttl n">Metric</text>
+<text x="1034" y="559" class="ttl n">Registry</text>
+<text x="1034" y="584" class="sm">embedding model</text>
+<text x="1034" y="602" class="sm">+ base metric</text>
+<text x="1034" y="620" class="sm">+ transforms</text>
+<rect x="1188" y="514" width="160" height="164" rx="8" class="nw"/>
+<text x="1202" y="540" class="ttl n">Embedding</text>
+<text x="1202" y="559" class="ttl n">Registry</text>
+<text x="1202" y="584" class="sm">vectors per metric,</text>
+<text x="1202" y="602" class="sm">indexed</text>
+</svg>
+</body></html>
