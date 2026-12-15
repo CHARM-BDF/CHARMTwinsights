@@ -11,4 +11,4 @@ jobs:
     # This USES their workflow definition but RUNS in your repo
     uses: ARPA-H-BDF/bdfkb-schema/.github/workflows/ci-validate.yaml@main
     with:
-      python-version: '3.9'
+      python-version: '3.12'
