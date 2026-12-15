@@ -29,12 +29,12 @@ When filing an issue, please include:
 If you want to contribute code:
 1. Open an Issue describing the change first (recommended for anything non-trivial)
 2. Fork the repo
-3. Create a feature branch:
+3. Create a feature branch from `main`:
  
-   git checkout -b feature/my-change
+   git checkout -b feature/my-change main
  
 4. Make your changes
-5. Open a Pull Request
+5. Open a Pull Request against `main`. All CI checks must pass before it is merged.
  
 ## Development Setup
  
