@@ -66,7 +66,7 @@ log "Building built-in model images for router validation"
 log "Starting router dependencies"
 (
   cd "$APP_DIR"
-  docker compose up -d --build \
+  compose_up_with_retry \
     hapi_db \
     hapi \
     synthea_server \
@@ -78,7 +78,7 @@ log "Starting router dependencies"
 log "Starting router service without compose dependency gating"
 (
   cd "$APP_DIR"
-  docker compose up -d --build --no-deps router
+  compose_up_with_retry --no-deps router
 )
 
 log "Waiting for dependency health endpoints"

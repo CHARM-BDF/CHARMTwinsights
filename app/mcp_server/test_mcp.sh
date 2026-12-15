@@ -44,7 +44,7 @@ log "Building built-in model images"
 log "Starting MCP COPD workflow stack"
 (
   cd "$APP_DIR"
-  docker compose up -d --build \
+  compose_up_with_retry \
     hapi_db \
     hapi \
     synthea_server \
