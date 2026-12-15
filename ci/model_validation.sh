@@ -34,7 +34,7 @@ log "Building built-in model images"
 log "Starting model server stack"
 (
   cd "$APP_DIR"
-  docker compose up -d --build model_server
+  compose_up_with_retry model_server
 )
 
 log "Waiting for model server health endpoint"
