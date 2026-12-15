@@ -15,6 +15,40 @@ require_cmd() {
   fi
 }
 
+# Pull and build the images for the given compose services (and their
+# dependencies) with retries, then start them. Images come from external
+# registries and mirrors (Docker Hub, Maven Central, Ubuntu apt, PyPI), whose
+# transient outages would otherwise fail the job. Arguments are passed to
+# `docker compose up -d`; those not starting with "-" are treated as services.
+compose_up_with_retry() {
+  local attempts="${COMPOSE_BUILD_ATTEMPTS:-3}"
+  local delay="${COMPOSE_BUILD_RETRY_DELAY:-20}"
+  local services=()
+  local arg attempt
+
+  for arg in "$@"; do
+    case "$arg" in
+      -*) ;;
+      *) services+=("$arg") ;;
+    esac
+  done
+
+  for attempt in $(seq 1 "$attempts"); do
+    if docker compose pull --quiet --ignore-buildable --include-deps "${services[@]}" \
+      && docker compose build --with-dependencies "${services[@]}"; then
+      docker compose up -d "$@"
+      return
+    fi
+    if [ "$attempt" -lt "$attempts" ]; then
+      log "Image pull or build failed (attempt ${attempt}/${attempts}); retrying in ${delay}s"
+      sleep "$delay"
+    fi
+  done
+
+  error "Image pull or build failed after ${attempts} attempts: ${services[*]}"
+  return 1
+}
+
 wait_for_http() {
   local url="$1"
   local timeout_seconds="${2:-120}"

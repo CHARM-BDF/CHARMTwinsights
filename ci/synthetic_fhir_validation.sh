@@ -35,7 +35,7 @@ require_cmd jq
 log "Starting minimal Synthea + HAPI stack"
 (
   cd "$APP_DIR"
-  docker compose up -d --build hapi_db hapi synthea_server
+  compose_up_with_retry hapi_db hapi synthea_server
 )
 
 log "Waiting for Synthea and HAPI health checks"
