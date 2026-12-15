@@ -53,7 +53,7 @@ Each target has its own script (e.g., [`router_validation.sh`](router_validation
 
 The workflow is defined in [`.github/workflows/ci-model-validation.yaml`](../.github/workflows/ci-model-validation.yaml). Each target runs as a **separate parallel job** on `ubuntu-latest`, so failures are isolated and don't block other targets.
 
-Triggers: push or PR to `ci-checks`, `main-dev`, or `main`.
+Triggers: push to `main`, or a pull request targeting `main`.
 
 There is also a separate [`validate-metadata.yaml`](../.github/workflows/validate-metadata.yaml) workflow for BDF metadata schema validation (runs against the upstream ARPA-H-BDF schema).
 

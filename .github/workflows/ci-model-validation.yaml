@@ -2,9 +2,9 @@ name: CI Model Validation
 
 on:
   pull_request:
-    branches: [ci-checks, main-dev, main]
+    branches: [main]
   push:
-    branches: [ci-checks, main-dev, main]
+    branches: [main]
 
 jobs:
   synthetic-fhir-validation:

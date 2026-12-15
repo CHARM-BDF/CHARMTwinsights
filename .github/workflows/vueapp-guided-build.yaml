@@ -2,11 +2,11 @@ name: Guided UI Build
 
 on:
   pull_request:
-    branches: [ci-checks, main-dev, main]
+    branches: [main]
     paths:
       - 'app/vueapp_guided/**'
   push:
-    branches: [ci-checks, main-dev, main]
+    branches: [main]
     paths:
       - 'app/vueapp_guided/**'
 

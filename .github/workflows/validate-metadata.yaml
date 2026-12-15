@@ -2,9 +2,9 @@ name: Validate BDF Metadata
 
 on:
   push:
-    branches: [ vandv, main-dev, main ]
+    branches: [main]
   pull_request:
-    branches: [ vandv, main-dev, main ]
+    branches: [main]
 
 jobs:
   validate-tool:
