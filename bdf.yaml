@@ -84,7 +84,7 @@ input:
     
     proprietary: false
     
-    source: User-provided generation parameters (demographics, cohort settings, temporal scope)
+    # source: User-provided generation parameters (demographics, cohort settings, temporal scope)  (free text; schema requires a URI)
   
   
   # INPUT 2: Predictive model registration data
@@ -97,7 +97,7 @@ input:
     dataStandard:
       - unknown
     proprietary: false
-    source: User-provided model container images and metadata
+    # source: User-provided model container images and metadata  (free text; schema requires a URI)
   
   # INPUT 4: Features for predictive models
   - name: Model Input Features
@@ -109,7 +109,7 @@ input:
     dataStandard:
       - unknown
     proprietary: false
-    source: User-provided feature vectors matching model input specifications
+    # source: User-provided feature vectors matching model input specifications  (free text; schema requires a URI)
   
 
 
@@ -130,7 +130,7 @@ output:
     
     proprietary: false
     
-    source: Generated via Synthea engine with configurable demographics
+    # source: Generated via Synthea engine with configurable demographics  (free text; schema requires a URI)
 
   # OUTPUT 2: Generation job status and metadata
   - name: Patient Generation Job Status
@@ -142,7 +142,7 @@ output:
     dataStandard:
       - unknown
     proprietary: false
-    source: Asynchronous job tracking system for synthetic patient generation
+    # source: Asynchronous job tracking system for synthetic patient generation  (free text; schema requires a URI)
 
   # OUTPUT 3: FHIR patient query results
   - name: Patient FHIR Resource Collections
@@ -154,7 +154,7 @@ output:
     dataStandard:
       - FHIR
     proprietary: false
-    source: HAPI FHIR server queries (patients, cohorts, and related resources)
+    # source: HAPI FHIR server queries (patients, cohorts, and related resources)  (free text; schema requires a URI)
 
   # OUTPUT 4: Predictive model outputs
   - name: Hosted Model Outputs
@@ -166,7 +166,7 @@ output:
     dataStandard:
       - unknown
     proprietary: false
-    source: Registered containerized predictive models (e.g., Cox PH COPD model)
+    # source: Registered containerized predictive models (e.g., Cox PH COPD model)  (free text; schema requires a URI)
 
   # OUTPUT 5: Statistical visualizations
   - name: Clinical Data Visualizations
@@ -178,7 +178,7 @@ output:
     dataStandard:
       - unknown
     proprietary: false
-    source: Python-based visualization endpoints for observations, conditions, procedures, medications, and diagnostics
+    # source: Python-based visualization endpoints for observations, conditions, procedures, medications, and diagnostics  (free text; schema requires a URI)
 
 # ==============================================================================
 # COLLABORATIONS
