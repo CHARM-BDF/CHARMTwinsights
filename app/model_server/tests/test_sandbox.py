@@ -8,6 +8,7 @@ from model_server.sandbox import (
     SandboxLimits,
     SandboxTimeout,
     read_image_files,
+    resolve_image_ref,
     run_sandboxed,
 )
 
@@ -171,3 +172,12 @@ def test_non_utf8_output_is_reported_not_raised():
     container.get_archive = lambda path: (iter([make_tar_bytes("output.json", b"\xff\xfe")]), {})
     res = run_sandboxed(FakeClient(container), "img", COMMAND, [1], LIMITS)
     assert res.output is None and res.output_error is not None
+
+
+def test_resolve_image_ref_prefers_id():
+    assert resolve_image_ref({"image": "iris:1", "image_id": "sha256:abc"}) == "sha256:abc"
+
+
+def test_resolve_image_ref_falls_back_to_tag(caplog):
+    assert resolve_image_ref({"image": "iris:1"}) == "iris:1"
+    assert "re-register" in caplog.text

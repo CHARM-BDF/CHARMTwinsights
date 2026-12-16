@@ -51,6 +51,18 @@ class SandboxTimeout(Exception):
     pass
 
 
+def resolve_image_ref(model_doc: dict) -> str:
+    """Image to run for a registered model: its pinned content ID, else its tag."""
+    image_id = model_doc.get("image_id")
+    if image_id:
+        return image_id
+    logger.warning(
+        "Model %s has no pinned image ID; running by tag. Please re-register it.",
+        model_doc["image"],
+    )
+    return model_doc["image"]
+
+
 def _input_tar(input_data: Any) -> bytes:
     """Tar holding a world-writable run/ directory and run/input.json."""
     buf = io.BytesIO()

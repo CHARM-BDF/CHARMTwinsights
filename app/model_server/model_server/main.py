@@ -20,7 +20,7 @@ from model_server.validation import (
     expand_and_normalize_schema,
 )
 from model_server.jsonschema import linkml_to_jsonschema
-from model_server.sandbox import SandboxLimits, SandboxTimeout, read_image_files, run_sandboxed
+from model_server.sandbox import SandboxLimits, SandboxTimeout, read_image_files, resolve_image_ref, run_sandboxed
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -223,8 +223,8 @@ def _register_model_internal(metadata: dict) -> dict:
 
     # 1. Check if image exists locally
     try:
-        client.images.get(image)
-        logger.info(f"Found local image: {image}")
+        image_id = client.images.get(image).id
+        logger.info(f"Found local image: {image} ({image_id})")
     except Exception as e:
         logger.error(f"Image not found locally: {image} - {e}")
         raise Exception(f"Image not found locally: {image}")
@@ -262,7 +262,7 @@ def _register_model_internal(metadata: dict) -> dict:
 
         # Test the model with provided examples (pass metadata for output validation)
         logger.info(f"Testing model {image} with examples...")
-        result = _run_model_container(image, metadata["examples"], metadata)
+        result = _run_model_container(image_id, metadata["examples"], metadata)
 
         preds = result["predictions"]
         logger.info(f"Model {image} test successful")
@@ -274,6 +274,7 @@ def _register_model_internal(metadata: dict) -> dict:
         # Store in MongoDB (including schemas)
         doc = {
             "image": image,
+            "image_id": image_id,
             "title": metadata["title"],
             "short_description": metadata["short_description"],
             "authors": metadata["authors"],
@@ -518,7 +519,7 @@ def predict(
 
     # 2. Run the model with file-based I/O (pass model metadata for validation)
     try:
-        result = _run_model_container(image, input, m)
+        result = _run_model_container(resolve_image_ref(m), input, m)
         return {
             "predictions": result["predictions"],
             "stdout": result["stdout"],
@@ -527,6 +528,11 @@ def predict(
     except ValidationError as e:
         # Input validation failed - return 400 Bad Request
         raise HTTPException(status_code=400, detail=f"Validation error: {e}")
+    except docker.errors.ImageNotFound:
+        raise HTTPException(
+            status_code=500,
+            detail="Registered image is no longer present; re-register the model",
+        )
     except Exception as e:
         # Other errors (including output validation) - return 500
         raise HTTPException(status_code=500, detail=f"Prediction failed: {e}")
