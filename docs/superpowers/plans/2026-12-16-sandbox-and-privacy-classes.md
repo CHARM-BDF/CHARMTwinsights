@@ -4,7 +4,7 @@
 
 **Goal:** Run hosted models in an isolated sandbox (no network, per-run I/O, read-only root, resource limits, pinned images) and record a data privacy class on every imported or generated patient.
 
-**Architecture:** The model server stops sharing a scratch volume with model containers. Each run creates its own container with an anonymous `/io` volume, copies the input in with `put_archive`, runs with `network_mode="none"` and a read-only root, and copies the output out with `get_archive`. Registration records the image ID and runs use it. Privacy classes extend the existing `urn:charm:datatype` tag: the Synthea service writes the new codes, the old codes are read as aliases, and the statistics service reports a normalized class.
+**Architecture:** The model server stops sharing a scratch volume with model containers. Each run creates its own container with an anonymous `/io` volume, copies the input into `/io/run` with `put_archive`, runs with `network_mode="none"` and a read-only root, and copies the output out with `get_archive`. Registration records the image ID and runs use it. Privacy classes extend the existing `urn:charm:datatype` tag: the Synthea service writes the new codes, the old codes are read as aliases, and the statistics service reports a normalized class.
 
 **Tech Stack:** Python 3, FastAPI, docker-py 7.1, pytest; HAPI FHIR tags; Vue 3 (guided UI); bash CI scripts.
 
@@ -18,14 +18,14 @@
 - Untagged or unrecognized stored codes read as `real-identifiable`.
 - Import with no class given is tagged `real-identifiable` (user decision). Class input is case- and whitespace-insensitive; an unknown value is rejected with HTTP 400.
 - Synthea generation is tagged `synthetic-simulated`.
-- Model containers: `network_mode="none"`, `read_only=True`, writable tmpfs at `/tmp`, writable per-run volume at `/io`, `cap_drop=["ALL"]`, `security_opt=["no-new-privileges"]`.
+- Model containers: `network_mode="none"`, `read_only=True`, writable tmpfs at `/tmp`, writable per-run volume at `/io` whose working directory `/io/run` is created world-writable (mode `0o777`), `cap_drop=["ALL"]`, `security_opt=["no-new-privileges"]`.
 - Model resource defaults (our call, overridable by env): `MODEL_MEMORY_LIMIT=4g`, `MODEL_CPU_LIMIT=2`, `MODEL_PIDS_LIMIT=256`, `MODEL_TIMEOUT_SECONDS=600`, `MODEL_TMP_SIZE=1g`.
-- Model invocation contract: `./predict /io/input.json /io/output.json`; legacy models that print JSON to stdout instead of writing the output file still work.
+- Model invocation contract: `./predict /io/run/input.json /io/run/output.json` (models receive both paths as arguments); legacy models that print JSON to stdout instead of writing the output file still work.
 - No container is ever started to read files from an image; metadata extraction reads from a created-but-never-started container.
 
 ## Review Focus
 
-- **Image that runs as a non-root user** must still be able to write `/io/output.json`. Test: `test_non_root_user_can_write_output` (Task 1).
+- **Image that runs as a non-root user** must still be able to write `/io/run/output.json`. Test: `test_non_root_user_can_write_output` (Task 1).
 - **Model that hangs** must be killed at the timeout, its container and volume removed, and the caller given a clear error. Test: `test_timeout_kills_and_cleans_up` (Task 1).
 - **Models registered before this change** (Mongo documents without `image_id`) must still run, by tag, with a logged warning. Test: `test_resolve_image_ref_falls_back_to_tag` (Task 3).
 - **Legacy and messy class input** (`"External"`, `" synthetic "`) must normalize, not be rejected. Test: `test_normalize_accepts_aliases_case_and_whitespace` (Task 4).
@@ -45,7 +45,7 @@
 
 - Produces:
   - `SandboxLimits` dataclass: `memory: str`, `cpus: float`, `pids: int`, `timeout_seconds: int`, `tmp_size: str`; `SandboxLimits.from_env() -> SandboxLimits` reading the env names and defaults in Global Constraints.
-  - `SandboxResult` dataclass: `output: Any | None` (parsed `/io/output.json`, or `None` if absent), `stdout: str`, `stderr: str`, `exit_code: int`.
+  - `SandboxResult` dataclass: `output: Any | None` (parsed `/io/run/output.json`, or `None` if absent), `stdout: str`, `stderr: str`, `exit_code: int`.
   - `SandboxTimeout(Exception)`.
   - `run_sandboxed(client, image_ref: str, command: list[str], input_data: Any, limits: SandboxLimits, user: str | None = None) -> SandboxResult`.
   - `read_image_files(client, image_ref: str, paths: list[str]) -> dict[str, str]` — path → text for each path that exists in the image; missing paths are omitted.
@@ -56,7 +56,7 @@ Both test files use `LIMITS = SandboxLimits(memory="4g", cpus=2.0, pids=256, tim
 
 ```python
 def test_create_uses_sandbox_settings():
-    kw = run_with_fake()  # helper: run_sandboxed(fake, "img", ["./predict", "/io/input.json", "/io/output.json"], [1], LIMITS)
+    kw = run_with_fake()  # helper: run_sandboxed(fake, "img", ["./predict", "/io/run/input.json", "/io/run/output.json"], [1], LIMITS)
     assert kw["network_mode"] == "none"
     assert kw["read_only"] is True
     assert kw["tmpfs"] == {"/tmp": "rw,size=1g"}
@@ -68,7 +68,7 @@ def test_create_uses_sandbox_settings():
 def test_input_copied_in_and_output_parsed():
     # fake get_archive returns a tar holding output.json = {"y": 2}
     res = run_with_fake(output={"y": 2})
-    assert fake_container.put_archive_calls[0][0] == "/"   # tar contains io/ (mode 0o777) and io/input.json
+    assert fake_container.put_archive_calls[0][0] == "/io"   # tar contains run/ (mode 0o777) and run/input.json
     assert res.output == {"y": 2}
 
 def test_missing_output_file_gives_none():
@@ -100,7 +100,7 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'model_server.sandbox'
 
 - [ ] **Step 3: Implement `sandbox.py`**
 
-`run_sandboxed`: `containers.create(image_ref, command=command, user=user, mounts=[docker.types.Mount(target="/io", source=None, type="volume")], ...)` with the settings above; `put_archive("/", tar)` where the tar holds directory `io` (mode `0o777`, so non-root images can write) and `io/input.json`; `start()`; `wait(timeout=limits.timeout_seconds)` — on `requests.exceptions.ReadTimeout` or `ConnectionError`, `kill()` and raise `SandboxTimeout(f"Model exceeded {n}s")`; read logs with `logs(stdout=True, stderr=False)` and `logs(stdout=False, stderr=True)`, stripped; `get_archive("/io/output.json")` → parse JSON, `docker.errors.NotFound` → `None`; always `remove(v=True, force=True)` in `finally`. `read_image_files`: `containers.create(image_ref, command=["true"])`, `get_archive` each path, skip `NotFound`, always remove.
+`run_sandboxed`: `containers.create(image_ref, command=command, user=user, mounts=[docker.types.Mount(target="/io", source=None, type="volume")], ...)` with the settings above; `put_archive("/io", tar)` where the tar holds directory `run` (mode `0o777`, so non-root images can write) and `run/input.json` (Docker refuses `put_archive` to a non-volume path when the root is read-only, and cannot change the mode of `/io` itself); `start()`; `wait(timeout=limits.timeout_seconds)` — on `requests.exceptions.ReadTimeout` or `ConnectionError`, `kill()` and raise `SandboxTimeout(f"Model exceeded {n}s")`; read logs with `logs(stdout=True, stderr=False)` and `logs(stdout=False, stderr=True)`, stripped; `get_archive("/io/run/output.json")` → parse JSON, `docker.errors.NotFound` → `None`; always `remove(v=True, force=True)` in `finally`. `read_image_files`: `containers.create(image_ref, command=["true"])`, `get_archive` each path, skip `NotFound`, always remove.
 
 - [ ] **Step 4: Run unit tests to verify they pass**
 
@@ -119,11 +119,11 @@ def test_root_filesystem_is_read_only():
     assert r.exit_code != 0
 
 def test_tmp_and_io_are_writable_and_output_returned():
-    r = run_sandboxed(c, "alpine:3.20", ["sh", "-c", "touch /tmp/x && cp /io/input.json /io/output.json"], {"a": 1}, LIMITS)
+    r = run_sandboxed(c, "alpine:3.20", ["sh", "-c", "touch /tmp/x && cp /io/run/input.json /io/run/output.json"], {"a": 1}, LIMITS)
     assert r.exit_code == 0 and r.output == {"a": 1}
 
 def test_non_root_user_can_write_output():
-    r = run_sandboxed(c, "alpine:3.20", ["sh", "-c", "echo 1 > /io/output.json"], [], LIMITS, user="nobody")
+    r = run_sandboxed(c, "alpine:3.20", ["sh", "-c", "echo 1 > /io/run/output.json"], [], LIMITS, user="nobody")
     assert r.output == 1
 
 def test_timeout_kills_and_cleans_up():
@@ -158,7 +158,7 @@ git commit -m "feat(model-server): sandboxed container runner"
 - Consumes: `run_sandboxed`, `read_image_files`, `SandboxLimits.from_env`, `SandboxTimeout` (Task 1).
 - Produces: `_run_model_container(image_ref: str, input_data: Any, model_metadata: dict | None = None) -> dict` returning `{"predictions", "stdout", "stderr", "model_logs": {"session_id"}}` — same keys as today, so `/predict` and registration are unchanged.
 
-- [ ] **Step 1: Rewrite `_run_model_container`** to call `run_sandboxed(client, image_ref, ["./predict", "/io/input.json", "/io/output.json"], input_data, LIMITS)` once. Input and output schema validation stay as they are. If `result.output is None` and `exit_code == 0`, parse `result.stdout` as JSON (legacy models); otherwise a missing output is an error carrying `stderr`. A non-zero exit is an error carrying `stderr`. `SandboxTimeout` becomes `Exception("Model timed out after Ns")`. Delete the stdout/stderr line-splitting heuristic and all `/shared-tmp` paths. `LIMITS = SandboxLimits.from_env()` at module level.
+- [ ] **Step 1: Rewrite `_run_model_container`** to call `run_sandboxed(client, image_ref, ["./predict", "/io/run/input.json", "/io/run/output.json"], input_data, LIMITS)` once. Input and output schema validation stay as they are. If `result.output is None` and `exit_code == 0`, parse `result.stdout` as JSON (legacy models); otherwise a missing output is an error carrying `stderr`. A non-zero exit is an error carrying `stderr`. `SandboxTimeout` becomes `Exception("Model timed out after Ns")`. Delete the stdout/stderr line-splitting heuristic and all `/shared-tmp` paths. `LIMITS = SandboxLimits.from_env()` at module level.
 
 - [ ] **Step 2: Rewrite `_extract_container_metadata`** as one `read_image_files(client, image, ["/app/README.md", "/app/examples.json", "/app/input_schema.yaml", "/app/input_schema.json", "/app/output_schema.yaml", "/app/output_schema.json"])` call, mapping results to the same `readme`, `examples` (parsed JSON), `input_schema`, `output_schema` keys, with YAML preferred over JSON as today.
 
@@ -167,12 +167,12 @@ git commit -m "feat(model-server): sandboxed container runner"
 Run: `git grep -n -E "shared.tmp|shared_tmp" -- app ci`
 Expected: no output
 
-- [ ] **Step 4: Document the runtime contract** in `model-templates/README.md`: models run without network access; only `/io` and `/tmp` are writable; input arrives at `/io/input.json` and output must be written to `/io/output.json`; anything needed at runtime (weights, packages) must be baked into the image; default limits and the env vars that change them.
+- [ ] **Step 4: Document the runtime contract** in `model-templates/README.md`: models run without network access; only `/io/run` and `/tmp` are writable; `predict` receives the input path (`/io/run/input.json`) and the output path (`/io/run/output.json`) as arguments and must write its output to the second; anything needed at runtime (weights, packages) must be baked into the image; default limits and the env vars that change them.
 
 - [ ] **Step 5: Run the end-to-end model checks** (builds the stack and runs every built-in model through registration and `/predict`)
 
 Run: `./ci/run.sh model-validation`
-Expected: exits 0. If a built-in model fails because it writes outside `/io` or `/tmp` or needs the network, fix the model image (e.g. set `HOME=/tmp` or a cache dir under `/tmp` in its Dockerfile), not the sandbox.
+Expected: exits 0. If a built-in model fails because it writes outside `/io/run` or `/tmp` or needs the network, fix the model image (e.g. set `HOME=/tmp` or a cache dir under `/tmp` in its Dockerfile), not the sandbox.
 
 - [ ] **Step 6: Commit**
 
