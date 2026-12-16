@@ -11,11 +11,11 @@ license = {text = "MIT"}
 requires-python = ">=3.13,<4.0"
 
 dependencies = [
-    "fastapi (>=0.115.12,<0.116.0)",
-    "uvicorn (>=0.34.0,<0.35.0)",
+    "fastapi (>=0.168.1,<0.169.0)",
+    "uvicorn (>=0.58.0,<0.59.0)",
     "pymongo (>=4.13.0,<5.0.0)",
     "docker (>=7.1.0,<8.0.0)",
-    "python-multipart (>=0.0.20,<0.0.21)",
+    "python-multipart (>=0.0.34,<0.0.35)",
     "pydantic (>=2.11.7,<3.0.0)",
     "linkml (>=1.8.0,<2.0.0)",
     "linkml-runtime (>=1.9.5,<1.10.0)",
@@ -29,7 +29,7 @@ packages = [
 ]
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^8.0"
+pytest = "^9.2"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]

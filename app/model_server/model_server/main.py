@@ -5,6 +5,7 @@ import os
 import logging
 import time
 import glob
+from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI, HTTPException, Body
 from pydantic import BaseModel
@@ -51,7 +52,13 @@ def schema_to_response_format(schema: Optional[str]) -> Optional[Dict[str, Any]]
         return {"_raw": schema, "_parse_error": str(e)}
 
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await startup_event()
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 client = docker.from_env()
 
 # === MongoDB connection ===
@@ -411,9 +418,8 @@ def load_builtin_models():
     if failed_count > 0:
         raise Exception(f"Failed to register {failed_count} built-in models")
 
-@app.on_event("startup")
 async def startup_event():
-    """Initialize built-in models on startup"""
+    """Initialize built-in models on startup (run from the app lifespan)"""
     logger.info("Model server starting up...")
     
     # Wait for MongoDB to be ready

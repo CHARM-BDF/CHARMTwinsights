@@ -11,11 +11,12 @@
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <!-- Must match the org.hl7.fhir.core line shipped with HAPI 8.2.x.
-         Verify latest on Maven Central:
-         https://central.sonatype.com/artifact/ca.uhn.hapi.fhir/org.hl7.fhir.convertors
-         hapi-fhir 8.2.0's parent pom pins fhir_core_version to 6.5.18. -->
-    <fhir.core.version>6.5.18</fhir.core.version>
+    <!-- org.hl7.fhir.core release used for DSTU2 -> R4 conversion. The
+         converter runs as its own service and only exchanges FHIR JSON with
+         the HAPI server, so it does not need to match HAPI's bundled core
+         version. Kept on the newest 6.x release (>= 6.9.10 for security fixes).
+         https://central.sonatype.com/artifact/ca.uhn.hapi.fhir/org.hl7.fhir.convertors -->
+    <fhir.core.version>6.9.12</fhir.core.version>
   </properties>
 
   <dependencies>
