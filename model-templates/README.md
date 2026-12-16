@@ -14,7 +14,7 @@ This guide helps you create and deploy machine learning models for CHARMTwinsigh
 
 4. **Build**: `docker build -t my-model:latest my-model/`
 
-5. **Register**: Use the API to register your model
+5. **Register**: Use the API to register your model. Registration pins the exact image, so re-register after every rebuild.
 
 ## Template Overview
 
@@ -205,12 +205,12 @@ API-provided metadata always overrides container metadata.
 Models run in a sandbox. Your container is started with:
 
 - **No network access.** Anything needed at runtime (weights, packages, reference data) must be baked into the image at build time.
-- **A read-only root filesystem.** Only `/io/run` and `/tmp` are writable. If a library wants a cache or home directory, point it under `/tmp` (for example `ENV HOME=/tmp` in your Dockerfile).
+- **A read-only root filesystem.** Only `/io/run` and `/tmp` are writable. If a library wants a cache or home directory, point it under `/tmp` (for example `ENV HOME=/tmp` in your Dockerfile). `/tmp` is mounted `noexec`, so code compiled at runtime (Rcpp, extracted `.so` files) must live in `/io/run`, which is executable; better still, bake it into the image. `/tmp` is also a tmpfs, so anything written there counts against the memory limit.
 - **File-based I/O.** `predict` is called as `./predict /io/run/input.json /io/run/output.json`. Read the input from the first path and write your JSON output to the second. Send logs and progress messages to stderr.
 - **No extra privileges:** all Linux capabilities dropped, no privilege escalation.
 - **Resource limits.** Defaults are 4g memory, 2 CPUs, 256 processes, a 1g `/tmp`, and a 600 second timeout. Operators can change them with the model server environment variables `MODEL_MEMORY_LIMIT`, `MODEL_CPU_LIMIT`, `MODEL_PIDS_LIMIT`, `MODEL_TMP_SIZE` and `MODEL_TIMEOUT_SECONDS`.
 
-A non-zero exit code, a missing or invalid `output.json`, or exceeding the timeout is reported as a model error.
+A non-zero exit code, an invalid `output.json`, or exceeding the timeout or memory limit is reported as a model error. A missing `output.json` is accepted only on the legacy (deprecated) path: if the model exits 0 and prints valid JSON to stdout, that JSON is used. Legacy models that accept only one argument (`./predict /io/run/input.json`) and fail when given two are retried once with the single argument, and their stdout is parsed the same way. New models should write `output.json`.
 
 ## Input/Output Format
 
@@ -538,6 +538,8 @@ Use image tags for model versions:
 docker build -t my-model:v1.0 .
 docker build -t my-model:v1.1 .
 ```
+
+Registration pins the exact image (by its content ID), so re-register after every rebuild, even if the tag is unchanged. If the old image has been removed, predict returns "Registered image is no longer present; re-register the model".
 
 ### Large Models
 For large model files:
