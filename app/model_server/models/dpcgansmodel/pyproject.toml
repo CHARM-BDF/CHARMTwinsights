@@ -11,7 +11,16 @@ dependencies = [
     "sdv (==1.6.0)",
     "rdt (==1.9.0)",
     "dp-cgans (>=0.0.6,<0.0.7)",
-    "setuptools (>=80.9.0,<81.0.0)"
+    # sdv 1.6.0, rdt 1.9.0 and copulas import pkg_resources, which setuptools 82 removed.
+    "setuptools (>=80.9.0,<82.0.0)",
+    # dpcgan_model.pkl contains scikit-learn, numpy, pandas and torch objects.
+    # Keep these at versions verified to load the pickle and reproduce its samples.
+    "scikit-learn (==1.7.0)",
+    "numpy (==1.26.4)",
+    "pandas (==2.3.0)",
+    "torch (>=2.15.0,<2.16.0)",
+    # dp_cgans imports six without declaring it; python-dateutil no longer pulls it in.
+    "six (>=1.17.0,<2.0.0)"
 ]
 
 
