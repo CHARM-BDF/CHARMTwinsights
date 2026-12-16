@@ -16,9 +16,12 @@ COMMAND = ["./predict", "/io/run/input.json", "/io/run/output.json"]
 
 
 def make_tar(name: str, content: str) -> bytes:
+    return make_tar_bytes(name, content.encode())
+
+
+def make_tar_bytes(name: str, data: bytes) -> bytes:
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as tar:
-        data = content.encode()
         info = tarfile.TarInfo(name)
         info.size = len(data)
         tar.addfile(info, io.BytesIO(data))
@@ -153,3 +156,18 @@ def test_read_image_files_never_starts_container():
     files = read_image_files(FakeClient(container), "img", ["/app/README.md", "/app/missing.json"])
     assert files == {"/app/README.md": "hi"}
     assert container.started is False and container.removed_with["v"] is True
+
+
+def test_malformed_output_keeps_exit_code_and_logs():
+    container = FakeContainer({"/io/run/output.json": '{"y": '}, stdout=b"o", stderr=b"killed")
+    res = run_sandboxed(FakeClient(container), "img", COMMAND, [1], LIMITS)
+    assert res.output is None and res.output_error.startswith("Invalid output.json")
+    assert (res.stdout, res.stderr, res.exit_code) == ("o", "killed", 0)
+    assert container.removed_with == {"v": True, "force": True}
+
+
+def test_non_utf8_output_is_reported_not_raised():
+    container = FakeContainer({"/io/run/output.json": "x"})
+    container.get_archive = lambda path: (iter([make_tar_bytes("output.json", b"\xff\xfe")]), {})
+    res = run_sandboxed(FakeClient(container), "img", COMMAND, [1], LIMITS)
+    assert res.output is None and res.output_error is not None

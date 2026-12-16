@@ -43,6 +43,8 @@ class SandboxResult:
     stdout: str
     stderr: str
     exit_code: int
+    # Set when output.json existed but was not valid UTF-8 JSON (output is then None).
+    output_error: str | None = None
 
 
 class SandboxTimeout(Exception):
@@ -110,9 +112,13 @@ def run_sandboxed(
             raise SandboxTimeout(f"Model exceeded {limits.timeout_seconds}s")
         stdout = container.logs(stdout=True, stderr=False).decode(errors="replace").strip()
         stderr = container.logs(stdout=False, stderr=True).decode(errors="replace").strip()
-        text = _read_file(container, f"{RUN_DIR}/output.json")
-        output = json.loads(text) if text is not None else None
-        return SandboxResult(output, stdout, stderr, status.get("StatusCode", -1))
+        exit_code = status.get("StatusCode", -1)
+        try:
+            text = _read_file(container, f"{RUN_DIR}/output.json")
+            output = json.loads(text) if text is not None else None
+        except ValueError as e:  # JSONDecodeError and UnicodeDecodeError
+            return SandboxResult(None, stdout, stderr, exit_code, output_error=f"Invalid output.json: {e}")
+        return SandboxResult(output, stdout, stderr, exit_code)
     finally:
         try:
             container.remove(v=True, force=True)
