@@ -161,7 +161,7 @@ fi
 if ! echo "$REQUEST_BODY" | jq -e --arg cohort_id "$cohort_id" '
   .success == true
   and .cohort_id == $cohort_id
-  and .datatype == "external"
+  and .datatype == "real-deidentified"
   and (.patient_count | tonumber) >= 1
   and (.patient_ids | type == "array" and length >= 1)
 ' >/dev/null; then
@@ -238,8 +238,42 @@ request_json "POST" "${SYNTHEA_BASE_URL}/ingest-external-fhir" "$(jq -nc \
   --arg cohort_id "$cohort_id" \
   '{bundle: $bundle, cohort_id: $cohort_id, datatype: "invalid-type"}'
 )"
-if [ "$REQUEST_STATUS" -lt 400 ]; then
-  error "Expected invalid datatype request to fail, got HTTP ${REQUEST_STATUS}"
+if [ "$REQUEST_STATUS" != "400" ]; then
+  error "Expected invalid datatype request to fail with HTTP 400, got HTTP ${REQUEST_STATUS}"
+  exit 1
+fi
+
+log "Ingesting bundle with no datatype (expects real-identifiable default)"
+noclass_cohort_id="ci-noclass-ingest-${timestamp}"
+# Use a distinct source patient: re-sending bundle_one would dedup onto the
+# already-tagged patient (conditional create) and not exercise the default.
+noclass_bundle="$(jq -c --arg pid "ci-noclass-patient-${timestamp}" '
+  (.entry[] | select(.resource.resourceType == "Patient") | .resource.id) = $pid
+  | del(.entry[] | select(.resource.resourceType == "Observation"))
+' <<<"$bundle_one")"
+request_json "POST" "${SYNTHEA_BASE_URL}/ingest-external-fhir" "$(jq -nc \
+  --argjson bundle "$noclass_bundle" \
+  --arg cohort_id "$noclass_cohort_id" \
+  '{bundle: $bundle, cohort_id: $cohort_id}'
+)"
+if [ "$REQUEST_STATUS" != "200" ]; then
+  error "No-datatype ingestion failed with HTTP ${REQUEST_STATUS}: ${REQUEST_BODY}"
+  exit 1
+fi
+if ! echo "$REQUEST_BODY" | jq -e '
+  .success == true
+  and .datatype == "real-identifiable"
+  and (.patient_ids | type == "array" and length >= 1)
+' >/dev/null; then
+  error "No-datatype ingestion response validation failed: ${REQUEST_BODY}"
+  exit 1
+fi
+noclass_patient_id="$(echo "$REQUEST_BODY" | jq -r '.patient_ids[0] // empty')"
+noclass_patient_json="$(curl -fsS "${HAPI_BASE_URL}/Patient/${noclass_patient_id}")"
+if ! echo "$noclass_patient_json" | jq -e '
+  any(.meta.tag[]?; .system == "urn:charm:datatype" and .code == "real-identifiable")
+' >/dev/null; then
+  error "Patient ${noclass_patient_id} missing urn:charm:datatype|real-identifiable tag: ${noclass_patient_json}"
   exit 1
 fi
 
@@ -290,7 +324,7 @@ fi
 if ! echo "$REQUEST_BODY" | jq -e --arg cohort_id "$dstu2_cohort_id" '
   .success == true
   and .cohort_id == $cohort_id
-  and .datatype == "external"
+  and .datatype == "real-deidentified"
   and (.patient_count | tonumber) >= 1
   and (.patient_ids | type == "array" and length >= 1)
   and (.unresolved_references | type == "array")

@@ -20,6 +20,7 @@ from model_server.validation import (
     expand_and_normalize_schema,
 )
 from model_server.jsonschema import linkml_to_jsonschema
+from model_server.sandbox import SandboxLimits, SandboxTimeout, read_image_files, resolve_image_ref, run_sandboxed
 
 # Setup logging
 logging.basicConfig(level=logging.INFO)
@@ -91,310 +92,159 @@ def wait_for_mongodb():
                 logger.error(f"Failed to connect to MongoDB after {max_retries} attempts: {e}")
                 raise
 
-def _run_model_container(image: str, input_data: any, model_metadata: dict = None) -> dict:
-    """Run a model container with file-based I/O and capture stdout/stderr"""
+
+LIMITS = SandboxLimits.from_env()
+
+
+def _run_model_container(image_ref: str, input_data: Any, model_metadata: Optional[dict] = None) -> dict:
+    """Run a model container in the sandbox and return its predictions and logs."""
     session_id = uuid.uuid4().hex
-    input_file = f"input_{session_id}.json"
-    output_file = f"output_{session_id}.json"
 
-    input_path = os.path.join("/shared-tmp", input_file)
-    output_path = os.path.join("/shared-tmp", output_file)
-
-    try:
-        # Validate input data against schema if available
-        if model_metadata and model_metadata.get("input_schema"):
-            logger.info(f"Validating input data against schema for {image}")
-            try:
-                input_schema = model_metadata.get("input_schema_expanded") or model_metadata.get("input_schema")
-                target_class = extract_target_class(input_schema)
-                validate_items(
-                    items=input_data,
-                    schema=input_schema,
-                    target_class_name=target_class,
-                    data_type="input"
-                )
-                logger.info(f"Input validation passed for {image}")
-            except ValidationError:
-                raise  # Re-raise ValidationError for proper handling
-            except Exception as e:
-                raise ValidationError(f"Input validation failed: {e}", [])
-
-        # Write input data to file
-        with open(input_path, "w") as f:
-            json.dump(input_data, f)
-            f.flush()
-
-        # Run the model container with both input and output file paths
-        logger.info(f"Running model {image} with file-based I/O...")
-        
-        # First try the new file-based I/O pattern
+    # Validate input data against schema if available
+    if model_metadata and model_metadata.get("input_schema"):
+        logger.info(f"Validating input data against schema for {image_ref}")
         try:
-            container_result = client.containers.run(
-                image,
-                command=["./predict", f"/shared-tmp/{input_file}", f"/shared-tmp/{output_file}"],
-                volumes={
-                    "app_shared_tmp": {"bind": "/shared-tmp", "mode": "rw"}
-                },
-                remove=True,
-                stdout=True,
-                stderr=True,
-                detach=False
+            input_schema = model_metadata.get("input_schema_expanded") or model_metadata.get("input_schema")
+            target_class = extract_target_class(input_schema)
+            validate_items(
+                items=input_data,
+                schema=input_schema,
+                target_class_name=target_class,
+                data_type="input"
             )
-            
-            # Check if output file was created (new pattern worked)
-            if os.path.exists(output_path):
-                logger.info(f"Model {image} uses new file-based I/O pattern")
-                new_pattern_used = True
-            else:
-                raise Exception("Model did not create output file - falling back to legacy pattern")
-                
+            logger.info(f"Input validation passed for {image_ref}")
+        except ValidationError:
+            raise  # Re-raise ValidationError for proper handling
         except Exception as e:
-            logger.warning(f"New I/O pattern failed for {image}, trying legacy pattern: {e}")
-            new_pattern_used = False
-            
-            # Fallback to old stdout-based pattern
-            container_result = client.containers.run(
-                image,
-                command=["./predict", f"/shared-tmp/{input_file}"],
-                volumes={
-                    "app_shared_tmp": {"bind": "/shared-tmp", "mode": "rw"}
-                },
-                remove=True,
-                stdout=True,
-                stderr=True,
-                detach=False
+            raise ValidationError(f"Input validation failed: {e}", [])
+
+    logger.info(f"Running model {image_ref} in sandbox...")
+    two_arg = ["./predict", "/io/run/input.json", "/io/run/output.json"]
+    one_arg = ["./predict", "/io/run/input.json"]
+    try:
+        result = run_sandboxed(client, image_ref, two_arg, input_data, LIMITS)
+    except SandboxTimeout:
+        raise Exception(f"Model timed out after {LIMITS.timeout_seconds}s")
+
+    if result.oom_killed:
+        raise Exception(
+            f"Model exceeded memory limit (MODEL_MEMORY_LIMIT={LIMITS.memory}). "
+            f"Container stderr: {result.stderr}"
+        )
+    if result.output_error:
+        raise Exception(f"Model execution failed: {result.output_error}. Container stderr: {result.stderr}")
+
+    first_failure = None
+    if result.exit_code != 0:
+        first_failure = (
+            f"exited with code {result.exit_code}. Container stderr: {result.stderr}"
+        )
+        if result.output is not None:
+            raise Exception(f"Model execution failed: {first_failure}")
+        # Legacy models accept only one argument (input path) and print JSON to stdout.
+        logger.info(f"Model {image_ref} failed with no output file; retrying with one argument")
+        try:
+            result = run_sandboxed(client, image_ref, one_arg, input_data, LIMITS)
+        except SandboxTimeout:
+            raise Exception(
+                f"Model execution failed: first run {first_failure}. "
+                f"One-argument retry timed out after {LIMITS.timeout_seconds}s"
             )
-            
-            # Parse predictions from stdout (legacy pattern)
+        retry_problem = None
+        if result.oom_killed:
+            retry_problem = f"exceeded memory limit (MODEL_MEMORY_LIMIT={LIMITS.memory})"
+        elif result.exit_code != 0:
+            retry_problem = f"exited with code {result.exit_code}. Container stderr: {result.stderr}"
+        if retry_problem is None:
             try:
-                stdout_output = container_result.decode('utf-8') if container_result else ""
-                predictions = json.loads(stdout_output.strip())
-                
-                # Create output file for consistency
-                with open(output_path, 'w') as f:
-                    json.dump(predictions, f)
-                    
-                logger.info(f"Model {image} uses legacy stdout pattern - converted to file-based")
-            except json.JSONDecodeError as json_err:
-                raise Exception(f"Legacy pattern failed - stdout is not valid JSON: {json_err}")
-        
-        # Capture and parse stdout/stderr from container result
-        raw_output = container_result.decode('utf-8') if container_result else ""
-        
-        # Try to split stdout/stderr based on simple heuristics
-        # In new pattern, models should send informational messages to stderr
-        # and only results to stdout
-        lines = raw_output.split('\n')
-        stdout_lines = []
-        stderr_lines = []
-        
-        for line in lines:
-            line = line.strip()
-            if not line:  # Skip empty lines
-                continue
-                
-            # Simple heuristic: lines with certain patterns go to stderr
-            stderr_indicators = [
-                'Loading', 'Processing', 'Generated', 'written to', 'Error:', 'Warning:',
-                'Model loaded', 'Completed processing', 'records', 'Starting', 'Successfully generated'
-            ]
-            
-            if any(phrase in line for phrase in stderr_indicators):
-                stderr_lines.append(line)
-            else:
-                stdout_lines.append(line)
-        
-        stdout_output = '\n'.join(stdout_lines).strip()
-        stderr_output = '\n'.join(stderr_lines).strip()
+                predictions = json.loads(result.stdout)
+            except json.JSONDecodeError as e:
+                retry_problem = f"stdout is not valid JSON: {e}. Container stderr: {result.stderr}"
+        if retry_problem is not None:
+            raise Exception(
+                f"Model execution failed: first run {first_failure}. "
+                f"One-argument retry {retry_problem}"
+            )
+        logger.info(f"Model {image_ref} uses legacy one-argument stdout pattern")
+    elif result.output is not None:
+        predictions = result.output
+    else:
+        # Legacy models print their predictions to stdout instead of writing output.json
+        try:
+            predictions = json.loads(result.stdout)
+        except json.JSONDecodeError as e:
+            raise Exception(
+                f"Model did not create an output file and stdout is not valid JSON: {e}. "
+                f"Container stderr: {result.stderr}"
+            )
+        logger.info(f"Model {image_ref} uses legacy stdout pattern")
 
-        # Read predictions from output file
-        if not os.path.exists(output_path):
-            raise Exception(f"Model did not create output file: {output_file}")
+    # Validate output data against schema if available
+    if model_metadata and model_metadata.get("output_schema"):
+        logger.info(f"Validating output data against schema for {image_ref}")
+        try:
+            output_schema = model_metadata.get("output_schema_expanded") or model_metadata.get("output_schema")
+            target_class = extract_target_class(output_schema)
+            # Handle both list and single-item outputs
+            output_list = predictions if isinstance(predictions, list) else [predictions]
+            validate_items(
+                items=output_list,
+                schema=output_schema,
+                target_class_name=target_class,
+                data_type="output"
+            )
+            logger.info(f"Output validation passed for {image_ref}")
+        except ValidationError as e:
+            # Output validation failure is a model implementation error
+            raise Exception(f"Output validation failed (model does not conform to declared schema): {e}")
+        except Exception as e:
+            raise Exception(f"Output validation failed: {e}")
 
-        with open(output_path, 'r') as f:
-            predictions = json.load(f)
+    logger.info(f"Model {image_ref} execution successful")
 
-        # Validate output data against schema if available
-        if model_metadata and model_metadata.get("output_schema"):
-            logger.info(f"Validating output data against schema for {image}")
-            try:
-                output_schema = model_metadata.get("output_schema_expanded") or model_metadata.get("output_schema")
-                target_class = extract_target_class(output_schema)
-                # Handle both list and single-item outputs
-                output_list = predictions if isinstance(predictions, list) else [predictions]
-                validate_items(
-                    items=output_list,
-                    schema=output_schema,
-                    target_class_name=target_class,
-                    data_type="output"
-                )
-                logger.info(f"Output validation passed for {image}")
-            except ValidationError as e:
-                # Output validation failure is a model implementation error
-                raise Exception(f"Output validation failed (model does not conform to declared schema): {e}")
-            except Exception as e:
-                raise Exception(f"Output validation failed: {e}")
+    return {
+        "predictions": predictions,
+        "stdout": result.stdout,
+        "stderr": result.stderr,
+        "model_logs": {"session_id": session_id},
+    }
 
-        logger.info(f"Model {image} execution successful")
-
-        return {
-            "predictions": predictions,
-            "stdout": stdout_output,
-            "stderr": stderr_output,
-            "model_logs": {
-                "input_file": input_file,
-                "output_file": output_file,
-                "session_id": session_id
-            }
-        }
-        
-    except json.JSONDecodeError as e:
-        raise Exception(f"Model output file contains invalid JSON: {e}")
-    except ValidationError:
-        raise  # Re-raise ValidationError for proper 400 error handling
-    except Exception as e:
-        # If output file doesn't exist, try to get any error info from stdout
-        error_info = container_result.decode('utf-8') if 'container_result' in locals() else "No output"
-        raise Exception(f"Model execution failed: {e}. Container output: {error_info}")
-    finally:
-        # Clean up temporary files
-        for temp_file in [input_path, output_path]:
-            if os.path.exists(temp_file):
-                os.remove(temp_file)
 
 def _extract_container_metadata(image: str) -> dict:
     """Extract readme, examples, and schemas from container files.
 
     Schemas can be provided as either YAML (.yaml) or JSON (.json) files.
-    YAML is checked first for backwards compatibility.
+    YAML is preferred when both exist.
     """
-    temp_readme_path = None
-    temp_examples_path = None
     metadata = {}
-
     try:
         logger.info(f"Attempting to extract metadata from container: {image}")
+        files = read_image_files(client, image, [
+            "/app/README.md",
+            "/app/examples.json",
+            "/app/input_schema.yaml",
+            "/app/input_schema.json",
+            "/app/output_schema.yaml",
+            "/app/output_schema.json",
+        ])
 
-        # Create unique temp files for this extraction
-        session_id = uuid.uuid4().hex
-        temp_readme_path = os.path.join("/shared-tmp", f"readme_{session_id}.md")
-        temp_examples_path = os.path.join("/shared-tmp", f"examples_{session_id}.json")
-        temp_input_schema_path = os.path.join("/shared-tmp", f"input_schema_{session_id}.yaml")
-        temp_output_schema_path = os.path.join("/shared-tmp", f"output_schema_{session_id}.yaml")
-
-        # Try to copy README.md from container
-        try:
-            client.containers.run(
-                image,
-                command=["cp", "/app/README.md", f"/shared-tmp/readme_{session_id}.md"],
-                volumes={
-                    "app_shared_tmp": {"bind": "/shared-tmp", "mode": "rw"}
-                },
-                remove=True,
-                detach=False
-            )
-
-            if os.path.exists(temp_readme_path):
-                with open(temp_readme_path, 'r') as f:
-                    metadata['readme'] = f.read()
-                logger.info(f"Extracted README from container: {image}")
-
-        except Exception as e:
-            logger.debug(f"No README.md found in container {image}: {e}")
-
-        # Try to copy examples.json from container
-        try:
-            client.containers.run(
-                image,
-                command=["cp", "/app/examples.json", f"/shared-tmp/examples_{session_id}.json"],
-                volumes={
-                    "app_shared_tmp": {"bind": "/shared-tmp", "mode": "rw"}
-                },
-                remove=True,
-                detach=False
-            )
-
-            if os.path.exists(temp_examples_path):
-                with open(temp_examples_path, 'r') as f:
-                    examples_data = json.load(f)
-                metadata['examples'] = examples_data
-                logger.info(f"Extracted examples from container: {image}")
-
-        except Exception as e:
-            logger.debug(f"No examples.json found in container {image}: {e}")
-
-        # Try to copy input_schema from container (YAML or JSON)
-        input_schema_extracted = False
-        for ext in ['.yaml', '.json']:
-            if input_schema_extracted:
-                break
+        if "/app/README.md" in files:
+            metadata["readme"] = files["/app/README.md"]
+        if "/app/examples.json" in files:
             try:
-                temp_input_schema_path = os.path.join("/shared-tmp", f"input_schema_{session_id}{ext}")
-                client.containers.run(
-                    image,
-                    command=["cp", f"/app/input_schema{ext}", f"/shared-tmp/input_schema_{session_id}{ext}"],
-                    volumes={
-                        "app_shared_tmp": {"bind": "/shared-tmp", "mode": "rw"}
-                    },
-                    remove=True,
-                    detach=False
-                )
-
-                if os.path.exists(temp_input_schema_path):
-                    with open(temp_input_schema_path, 'r') as f:
-                        metadata['input_schema'] = f.read()
-                    logger.info(f"Extracted input_schema{ext} from container: {image}")
-                    input_schema_extracted = True
-                    # Clean up this temp file
-                    os.remove(temp_input_schema_path)
-
-            except Exception as e:
-                logger.debug(f"No input_schema{ext} found in container {image}: {e}")
-                # Clean up temp file if it exists
-                if os.path.exists(temp_input_schema_path):
-                    os.remove(temp_input_schema_path)
-
-        # Try to copy output_schema from container (YAML or JSON)
-        output_schema_extracted = False
-        for ext in ['.yaml', '.json']:
-            if output_schema_extracted:
-                break
-            try:
-                temp_output_schema_path = os.path.join("/shared-tmp", f"output_schema_{session_id}{ext}")
-                client.containers.run(
-                    image,
-                    command=["cp", f"/app/output_schema{ext}", f"/shared-tmp/output_schema_{session_id}{ext}"],
-                    volumes={
-                        "app_shared_tmp": {"bind": "/shared-tmp", "mode": "rw"}
-                    },
-                    remove=True,
-                    detach=False
-                )
-
-                if os.path.exists(temp_output_schema_path):
-                    with open(temp_output_schema_path, 'r') as f:
-                        metadata['output_schema'] = f.read()
-                    logger.info(f"Extracted output_schema{ext} from container: {image}")
-                    output_schema_extracted = True
-                    # Clean up this temp file
-                    os.remove(temp_output_schema_path)
-
-            except Exception as e:
-                logger.debug(f"No output_schema{ext} found in container {image}: {e}")
-                # Clean up temp file if it exists
-                if os.path.exists(temp_output_schema_path):
-                    os.remove(temp_output_schema_path)
-
+                metadata["examples"] = json.loads(files["/app/examples.json"])
+            except ValueError as e:
+                logger.debug(f"Invalid examples.json in container {image}: {e}")
+        for name in ("input_schema", "output_schema"):
+            for ext in (".yaml", ".json"):
+                if f"/app/{name}{ext}" in files:
+                    metadata[name] = files[f"/app/{name}{ext}"]
+                    break
+        logger.info(f"Extracted metadata keys from container {image}: {sorted(metadata)}")
         return metadata
-
     except Exception as e:
         logger.warning(f"Failed to extract metadata from container {image}: {e}")
         return {}
-    finally:
-        # Clean up temporary files (schema temp files are cleaned up in their respective loops)
-        for temp_file in [temp_readme_path, temp_examples_path]:
-            if temp_file and os.path.exists(temp_file):
-                os.remove(temp_file)
 
 def _register_model_internal(metadata: dict) -> dict:
     """Internal model registration function that can be called during startup"""
@@ -402,8 +252,8 @@ def _register_model_internal(metadata: dict) -> dict:
 
     # 1. Check if image exists locally
     try:
-        client.images.get(image)
-        logger.info(f"Found local image: {image}")
+        image_id = client.images.get(image).id
+        logger.info(f"Found local image: {image} ({image_id})")
     except Exception as e:
         logger.error(f"Image not found locally: {image} - {e}")
         raise Exception(f"Image not found locally: {image}")
@@ -441,7 +291,7 @@ def _register_model_internal(metadata: dict) -> dict:
 
         # Test the model with provided examples (pass metadata for output validation)
         logger.info(f"Testing model {image} with examples...")
-        result = _run_model_container(image, metadata["examples"], metadata)
+        result = _run_model_container(image_id, metadata["examples"], metadata)
 
         preds = result["predictions"]
         logger.info(f"Model {image} test successful")
@@ -453,6 +303,7 @@ def _register_model_internal(metadata: dict) -> dict:
         # Store in MongoDB (including schemas)
         doc = {
             "image": image,
+            "image_id": image_id,
             "title": metadata["title"],
             "short_description": metadata["short_description"],
             "authors": metadata["authors"],
@@ -697,7 +548,7 @@ def predict(
 
     # 2. Run the model with file-based I/O (pass model metadata for validation)
     try:
-        result = _run_model_container(image, input, m)
+        result = _run_model_container(resolve_image_ref(m), input, m)
         return {
             "predictions": result["predictions"],
             "stdout": result["stdout"],
@@ -706,6 +557,11 @@ def predict(
     except ValidationError as e:
         # Input validation failed - return 400 Bad Request
         raise HTTPException(status_code=400, detail=f"Validation error: {e}")
+    except docker.errors.ImageNotFound:
+        raise HTTPException(
+            status_code=500,
+            detail="Registered image is no longer present; re-register the model",
+        )
     except Exception as e:
         # Other errors (including output validation) - return 500
         raise HTTPException(status_code=500, detail=f"Prediction failed: {e}")

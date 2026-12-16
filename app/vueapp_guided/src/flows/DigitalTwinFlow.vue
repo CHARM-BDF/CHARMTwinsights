@@ -467,7 +467,7 @@
               <div class="match-meta muted">
                 {{ m.gender ?? '?' }} · {{ m.age != null ? m.age + ' y' : 'age ?' }}
                 <span v-for="c in m.cohort_ids" :key="c" class="pill">{{ c }}</span>
-                <span v-if="m.datatype" class="pill" :class="m.datatype">{{ m.datatype }}</span>
+                <span v-if="m.privacy_class" class="pill" :class="m.privacy_class">{{ m.privacy_class }}</span>
               </div>
             </div>
             <div class="match-score" :style="{ '--sc': m.score }">
@@ -1696,8 +1696,10 @@ async function exportFhir(patientId) {
   border: 1px solid var(--border);
   color: var(--text-muted);
 }
-.pill.synthetic { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
-.pill.external { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.pill.synthetic-simulated { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.pill.synthetic-learned { background: #eef2ff; border-color: #c7d2fe; color: #4338ca; }
+.pill.real-deidentified { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.pill.real-identifiable { background: #fff7ed; border-color: #fed7aa; color: #c2410c; }
 
 .match-score {
   display: flex;

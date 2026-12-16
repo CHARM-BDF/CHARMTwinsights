@@ -116,19 +116,21 @@ with patch("pyserver.export._iter_search", fake_iter), \
             check("indicator columns present",
                   any(c.startswith("cond_hypertension") for c in header)
                   and any(c.startswith("med_metformin") for c in header),
-                  f"(cols={header[7:]})")
+                  f"(cols={header[8:]})")
             hyp_idx = next(i for i, c in enumerate(header) if c.startswith("cond_hypertension"))
             hyp_sum = sum(int(r[hyp_idx]) for r in body)
             check("indicator sums match prevalence", hyp_sum == 2, f"(sum={hyp_sum})")
             byid = {r[0]: r for r in body}
-            check("p3 has no conditions", all(v == "0" for v in byid["p3"][7:]))
+            check("p3 has no conditions", all(v == "0" for v in byid["p3"][8:]))
             check("cohorts column populated", byid["p1"][5] == "c1" and byid["p1"][6] == "synthetic",
                   f"(p1={byid['p1'][:7]})")
+            check("privacy_class column", header.index("privacy_class") == header.index("datatype") + 1)
+            check("privacy_class value", byid["p1"][header.index("privacy_class")] == "synthetic-simulated")
             d = json.loads(zf.read("data_dictionary.json"))
             check("dictionary maps labels",
                   any(v["label"] == "Hypertension (disorder)" and v["patients"] == 2 for v in d.values()))
             mf = json.loads(zf.read("manifest.json"))
-            check("flat manifest", mf["patients"] == 3 and mf["indicator_columns"] == len(header) - 7)
+            check("flat manifest", mf["patients"] == 3 and mf["indicator_columns"] == len(header) - 8)
             card = zf.read("README.md").decode()
             check("flat card describes the csv", "patients_flat.csv" in card)
             check("flat card is vendor-neutral", "Hugging Face" not in card and "load_dataset" not in card)

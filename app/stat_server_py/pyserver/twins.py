@@ -22,10 +22,12 @@ from typing import Any, Dict, List, Optional, Set
 import requests
 from pydantic import BaseModel, Field
 
+from .privacy import PRIVACY_TAG_SYSTEM, privacy_class_of
+
 logger = logging.getLogger(__name__)
 
 COHORT_TAG_SYSTEM = "urn:charm:cohort"
-DATATYPE_TAG_SYSTEM = "urn:charm:datatype"
+DATATYPE_TAG_SYSTEM = PRIVACY_TAG_SYSTEM
 
 # Clinical attribute categories and the resource types backing each.
 CLINICAL_CATEGORIES = {
@@ -180,14 +182,18 @@ def extract_ethnicity(patient: Dict) -> Optional[str]:
 
 
 def patient_tags(patient: Dict) -> Dict[str, Any]:
-    """Cohort membership and datatype from a Patient's meta tags."""
+    """Cohort membership, raw datatype and normalized privacy class from a Patient's meta tags."""
     cohorts, datatype = [], None
     for tag in (patient.get("meta") or {}).get("tag", []) or []:
         if tag.get("system") == COHORT_TAG_SYSTEM and tag.get("code"):
             cohorts.append(tag["code"])
         elif tag.get("system") == DATATYPE_TAG_SYSTEM and tag.get("code"):
             datatype = tag["code"]
-    return {"cohort_ids": cohorts, "datatype": datatype}
+    return {
+        "cohort_ids": cohorts,
+        "datatype": datatype,
+        "privacy_class": privacy_class_of(datatype),
+    }
 
 
 # ─── finder ───────────────────────────────────────────────────────────────────

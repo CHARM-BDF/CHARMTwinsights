@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -123,11 +125,16 @@ class ExternalFHIRIngestRequest(BaseModel):
             "example": "mobile-app-cohort"
         }
     )
-    datatype: str = Field(
-        "external",
-        description="Data type classification - must be 'external' or 'synthetic'",
+    datatype: Optional[str] = Field(
+        None,
+        description=(
+            "Data privacy class: 'synthetic-simulated', 'synthetic-learned', "
+            "'real-deidentified' or 'real-identifiable'. The legacy aliases 'synthetic' "
+            "(synthetic-simulated) and 'external' (real-deidentified) are also accepted. "
+            "Defaults to 'real-identifiable' when omitted."
+        ),
         json_schema_extra={
-            "example": "external"
+            "example": "real-deidentified"
         }
     )
     source_fhir_version: str = Field("R4", description="Source FHIR version: 'R4' or 'DSTU2'")
@@ -160,7 +167,9 @@ async def ingest_external_fhir(request: ExternalFHIRIngestRequest):
     
     All resources receive the following tags:
     - `urn:charm:source`: "external" (always set, not user-configurable)
-    - `urn:charm:datatype`: Value from `datatype` parameter ("external" or "synthetic")
+    - `urn:charm:datatype`: The data privacy class, from the `datatype` parameter
+      (`synthetic-simulated`, `synthetic-learned`, `real-deidentified` or `real-identifiable`;
+      defaults to `real-identifiable`)
     - `urn:charm:cohort`: Value from `cohort_id` parameter
     - `urn:charm:created`: ISO timestamp of ingestion
     
@@ -176,7 +185,7 @@ async def ingest_external_fhir(request: ExternalFHIRIngestRequest):
           "entry": [...]
         },
         "cohort_id": "mobile-app-users",
-        "datatype": "external"
+        "datatype": "real-deidentified"
       }'
     ```
     
@@ -186,7 +195,7 @@ async def ingest_external_fhir(request: ExternalFHIRIngestRequest):
     - `success`: Boolean indicating success
     - `message`: Descriptive message
     - `cohort_id`: The cohort ID used
-    - `datatype`: The datatype classification
+    - `datatype`: The normalized data privacy class
     - `patient_count`: Number of patients in the bundle
     - `patient_ids`: Array of server-assigned patient IDs
     - `tags_applied`: Dictionary of tags applied to resources
@@ -204,9 +213,11 @@ async def ingest_external_fhir(request: ExternalFHIRIngestRequest):
     request_data = {
         "bundle": request.bundle,
         "cohort_id": request.cohort_id,
-        "datatype": request.datatype,
         "source_fhir_version": request.source_fhir_version
     }
+    # Don't inject a default: when omitted, Synthea applies 'real-identifiable'.
+    if request.datatype is not None:
+        request_data["datatype"] = request.datatype
     
     try:
         async with httpx.AsyncClient(timeout=300.0) as client:

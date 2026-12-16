@@ -16,6 +16,12 @@ import sys
 from pathlib import Path
 # Add the current directory to path for local imports
 sys.path.insert(0, str(Path(__file__).parent))
+from privacy import (
+    PRIVACY_TAG_SYSTEM,
+    GENERATED_CLASS,
+    normalize_privacy_class,
+    is_synthetic,
+)
 from timeseries import (
     generate_synthetic_timeseries,
     get_model_info as get_timeseries_model_info,
@@ -48,8 +54,6 @@ jobs_lock = threading.Lock()
 # Demographics data cache
 demographics_data = None
 
-# Allowed datatype values for validation
-ALLOWED_DATATYPES = {"external", "synthetic"}
 
 class JobStatus:
     def __init__(self, job_id: str, request_data: dict):
@@ -393,20 +397,6 @@ def apply_tags(resource, tags: dict[str, str] = None):
     if "contained" in resource:
         for contained in resource["contained"]:
             apply_tags(contained, tags)
-
-
-def validate_datatype(datatype: str) -> tuple[bool, str]:
-    """Validate datatype is in allowed set
-    
-    Args:
-        datatype: The datatype string to validate
-        
-    Returns:
-        Tuple of (is_valid, error_message)
-    """
-    if datatype not in ALLOWED_DATATYPES:
-        return False, f"Invalid datatype '{datatype}'. Must be one of: {', '.join(sorted(ALLOWED_DATATYPES))}"
-    return True, ""
 
 
 def validate_fhir_bundle(bundle: dict) -> tuple[bool, str]:
@@ -993,7 +983,7 @@ def upsert_group(hapi_url, cohort_id, new_patient_ids, tags):
         "meta": {
             "tag": [
                 {"system": "urn:charm:cohort", "code": cohort_id},
-                {"system": "urn:charm:datatype", "code": "synthetic"},
+                {"system": PRIVACY_TAG_SYSTEM, "code": GENERATED_CLASS},
                 {"system": "urn:charm:source", "code": "synthea"}
             ]
         }
@@ -1282,7 +1272,7 @@ async def process_generation_job(job_id: str):
         all_patient_ids = set()
         tagset = {
             "urn:charm:cohort": request_data["cohort_id"],
-            "urn:charm:datatype": "synthetic",
+            PRIVACY_TAG_SYSTEM: GENERATED_CLASS,
             "urn:charm:source": "synthea",
             "urn:charm:created": datetime.now().isoformat()
         }
@@ -1813,7 +1803,7 @@ async def list_all_cohorts():
                 elif system == "urn:charm:created":
                     creation_time = code
                 # Also check for datatype tag to identify synthetic cohorts
-                elif system == "urn:charm:datatype" and code == "synthetic":
+                elif system == PRIVACY_TAG_SYSTEM and is_synthetic(code):
                     if not cohort_id and group_id:
                         cohort_id = group_id
                         logger.info(f"Using group ID {group_id} as cohort ID for synthetic cohort")
@@ -2938,7 +2928,15 @@ async def generate_download_synthetic_patients(
 class ExternalFHIRRequest(BaseModel):
     bundle: dict = Field(..., description="FHIR Bundle containing patient data")
     cohort_id: str = Field("external", description="Cohort identifier for organizing data")
-    datatype: str = Field("external", description="Data type classification (external or synthetic)")
+    datatype: Optional[str] = Field(
+        None,
+        description=(
+            "Data privacy class: one of synthetic-simulated, synthetic-learned, "
+            "real-deidentified, real-identifiable. Legacy aliases 'synthetic' "
+            "(synthetic-simulated) and 'external' (real-deidentified) are also "
+            "accepted. Defaults to real-identifiable."
+        ),
+    )
     source_fhir_version: str = Field("R4", description="Source FHIR version: 'R4' (default) or 'DSTU2'")
 
     @field_validator('cohort_id')
@@ -2983,16 +2981,17 @@ async def ingest_external_fhir(request: ExternalFHIRRequest):
     
     try:
         # Validate datatype
-        is_valid_datatype, datatype_error = validate_datatype(request.datatype)
-        if not is_valid_datatype:
-            raise HTTPException(status_code=400, detail=datatype_error)
+        try:
+            datatype = normalize_privacy_class(request.datatype)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
         
         # Validate bundle structure
         is_valid_bundle, bundle_error = validate_fhir_bundle(request.bundle)
         if not is_valid_bundle:
             raise HTTPException(status_code=400, detail=bundle_error)
 
-        logger.info(f"Processing external FHIR bundle for cohort '{request.cohort_id}' with datatype '{request.datatype}'")
+        logger.info(f"Processing external FHIR bundle for cohort '{request.cohort_id}' with datatype '{datatype}'")
         
         # Detect version, convert if DSTU2, synthesize stub patients, isolate ids.
         # This step calls the FHIR converter sidecar; keep its failures in their
@@ -3020,7 +3019,7 @@ async def ingest_external_fhir(request: ExternalFHIRRequest):
         # Apply tags
         tagset = {
             "urn:charm:source": "external",
-            "urn:charm:datatype": request.datatype,
+            PRIVACY_TAG_SYSTEM: datatype,
             "urn:charm:cohort": request.cohort_id,
             "urn:charm:created": datetime.now().isoformat()
         }
@@ -3118,7 +3117,7 @@ async def ingest_external_fhir(request: ExternalFHIRRequest):
             "success": True,
             "message": f"Successfully ingested external FHIR data",
             "cohort_id": request.cohort_id,
-            "datatype": request.datatype,
+            "datatype": datatype,
             "patient_count": len(patient_ids),
             "patient_ids": list(patient_ids),
             "tags_applied": tagset,
