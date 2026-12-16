@@ -119,8 +119,10 @@
         <div class="field">
           <label>Data type</label>
           <select v-model="data.datatype">
-            <option value="external">external</option>
-            <option value="synthetic">synthetic</option>
+            <option value="real-identifiable">Real, identifiable (default)</option>
+            <option value="real-deidentified">Real, de-identified</option>
+            <option value="synthetic-learned">Synthetic, learned from real data</option>
+            <option value="synthetic-simulated">Synthetic, simulated</option>
           </select>
         </div>
       </div>
@@ -243,7 +245,7 @@ const data = store.flowData.ingest ?? reactive({
   fileName: '',
   fileSize: 0,
   cohortId: defaultCohortId(),
-  datatype: 'external',
+  datatype: 'real-identifiable',
 })
 store.flowData.ingest = data
 
