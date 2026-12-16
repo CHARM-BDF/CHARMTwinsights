@@ -316,7 +316,7 @@ def _write_flat(zf: zipfile.ZipFile, prefix: str, hapi_url: str,
             dictionary[col] = {"category": cat, "label": display[cat][norm], "patients": prevalence[norm]}
             columns.append((col, cat, norm))
 
-    demo_cols = ["patient_id", "gender", "birth_date", "age", "ethnicity", "cohorts", "datatype"]
+    demo_cols = ["patient_id", "gender", "birth_date", "age", "ethnicity", "cohorts", "datatype", "privacy_class"]
 
     with zf.open(f"{prefix}patients_flat.csv", "w", force_zip64=True) as raw:
         text = io.TextIOWrapper(raw, encoding="utf-8", newline="")
@@ -332,6 +332,7 @@ def _write_flat(zf: zipfile.ZipFile, prefix: str, hapi_url: str,
                 extract_ethnicity(p) or "",
                 ";".join(tags.get("cohort_ids", [])),
                 tags.get("datatype") or "",
+                tags.get("privacy_class") or "",
             ]
             row += [
                 1 if norm in label_sets[cat].get(pid, set()) else 0

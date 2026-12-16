@@ -13,6 +13,7 @@ from pyserver.twins import (
     normalize_label, item_keys, resource_keys, age_from_birth_date,
     extract_ethnicity, patient_tags,
 )
+from pyserver.privacy import privacy_class_of
 
 fails = []
 def check(name, cond, extra=""):
@@ -46,7 +47,13 @@ check("ethnicity extracted", extract_ethnicity(pat_ext) == "Not Hispanic or Lati
 pat_tagged = {"meta": {"tag": [{"system": "urn:charm:cohort", "code": "cohort-a"},
                                {"system": "urn:charm:datatype", "code": "synthetic"}]}}
 t = patient_tags(pat_tagged)
-check("tags parsed", t == {"cohort_ids": ["cohort-a"], "datatype": "synthetic"})
+check("tags parsed", t == {"cohort_ids": ["cohort-a"], "datatype": "synthetic", "privacy_class": "synthetic-simulated"})
+check("legacy synthetic tag", t["privacy_class"] == "synthetic-simulated")
+check("untagged patient", patient_tags({"meta": {}})["privacy_class"] == "real-identifiable")
+check("unknown code", privacy_class_of("mystery") == "real-identifiable")
+check("non-string code", privacy_class_of(5) == "real-identifiable" and privacy_class_of(None) == "real-identifiable")
+check("legacy external", privacy_class_of("external") == "real-deidentified")
+check("known class passes through", privacy_class_of("synthetic-learned") == "synthetic-learned")
 
 # ── category scoring ─────────────────────────────────────────────────────────
 items = [TwinCriteriaItem(label="Hypertension", codes=["38341003"]),
