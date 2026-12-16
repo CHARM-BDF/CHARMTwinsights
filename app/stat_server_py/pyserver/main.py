@@ -3,6 +3,7 @@ import requests
 import json
 import logging
 import io
+from contextlib import asynccontextmanager
 import base64
 import numpy as np
 import pandas as pd
@@ -43,7 +44,14 @@ logging.basicConfig(level=logging.INFO,
                     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await startup_event()
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="FHIR API Server",
     description="A REST API for accessing FHIR resources from HAPI FHIR server",
     version="0.1.0"
@@ -777,8 +785,8 @@ from .export import (build_export_zip, build_flat_export_zip,
 # Create a FHIR resource processor instance
 fhir_processor = None
 
-@app.on_event("startup")
 async def startup_event():
+    """Create the FHIR resource processor (run from the app lifespan)."""
     global fhir_processor
     fhir_processor = FHIRResourceProcessor(settings.hapi_url)
 
