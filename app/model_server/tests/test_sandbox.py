@@ -30,7 +30,10 @@ def make_tar_bytes(name: str, data: bytes) -> bytes:
 
 
 class FakeContainer:
-    def __init__(self, files=None, stdout=b"", stderr=b"", start_raises=None, wait_raises=None):
+    def __init__(self, files=None, stdout=b"", stderr=b"", start_raises=None, wait_raises=None, oom_killed=False):
+        self.oom_killed = oom_killed
+        self.reloaded = False
+        self.attrs = {"State": {"OOMKilled": False}}
         self.files = files or {}
         self.stdout = stdout
         self.stderr = stderr
@@ -40,6 +43,10 @@ class FakeContainer:
         self.started = False
         self.killed = False
         self.removed_with = None
+
+    def reload(self):
+        self.reloaded = True
+        self.attrs = {"State": {"OOMKilled": self.oom_killed}}
 
     def put_archive(self, path, data):
         self.put_archive_calls.append((path, data))
@@ -108,6 +115,7 @@ def test_create_uses_sandbox_settings():
     assert kw["cap_drop"] == ["ALL"]
     assert kw["security_opt"] == ["no-new-privileges"]
     assert kw["mem_limit"] == "4g" and kw["nano_cpus"] == 2_000_000_000 and kw["pids_limit"] == 256
+    assert kw["memswap_limit"] == "4g"
     assert [m["Target"] for m in kw["mounts"]] == ["/io"]
     assert kw["command"] == COMMAND
 
@@ -181,3 +189,13 @@ def test_resolve_image_ref_prefers_id():
 def test_resolve_image_ref_falls_back_to_tag(caplog):
     assert resolve_image_ref({"image": "iris:1"}) == "iris:1"
     assert "re-register" in caplog.text
+
+
+def test_oom_killed_is_reported():
+    container = FakeContainer(oom_killed=True)
+    res = run_sandboxed(FakeClient(container), "img", COMMAND, [1], LIMITS)
+    assert res.oom_killed is True and container.reloaded
+
+
+def test_not_oom_killed_by_default():
+    assert run_with_fake().oom_killed is False

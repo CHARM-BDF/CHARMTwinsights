@@ -119,25 +119,54 @@ def _run_model_container(image_ref: str, input_data: Any, model_metadata: Option
             raise ValidationError(f"Input validation failed: {e}", [])
 
     logger.info(f"Running model {image_ref} in sandbox...")
+    two_arg = ["./predict", "/io/run/input.json", "/io/run/output.json"]
+    one_arg = ["./predict", "/io/run/input.json"]
     try:
-        result = run_sandboxed(
-            client,
-            image_ref,
-            ["./predict", "/io/run/input.json", "/io/run/output.json"],
-            input_data,
-            LIMITS,
-        )
+        result = run_sandboxed(client, image_ref, two_arg, input_data, LIMITS)
     except SandboxTimeout:
         raise Exception(f"Model timed out after {LIMITS.timeout_seconds}s")
 
+    if result.oom_killed:
+        raise Exception(
+            f"Model exceeded memory limit (MODEL_MEMORY_LIMIT={LIMITS.memory}). "
+            f"Container stderr: {result.stderr}"
+        )
     if result.output_error:
         raise Exception(f"Model execution failed: {result.output_error}. Container stderr: {result.stderr}")
-    if result.exit_code != 0:
-        raise Exception(
-            f"Model execution failed: exited with code {result.exit_code}. Container stderr: {result.stderr}"
-        )
 
-    if result.output is not None:
+    first_failure = None
+    if result.exit_code != 0:
+        first_failure = (
+            f"exited with code {result.exit_code}. Container stderr: {result.stderr}"
+        )
+        if result.output is not None:
+            raise Exception(f"Model execution failed: {first_failure}")
+        # Legacy models accept only one argument (input path) and print JSON to stdout.
+        logger.info(f"Model {image_ref} failed with no output file; retrying with one argument")
+        try:
+            result = run_sandboxed(client, image_ref, one_arg, input_data, LIMITS)
+        except SandboxTimeout:
+            raise Exception(
+                f"Model execution failed: first run {first_failure}. "
+                f"One-argument retry timed out after {LIMITS.timeout_seconds}s"
+            )
+        retry_problem = None
+        if result.oom_killed:
+            retry_problem = f"exceeded memory limit (MODEL_MEMORY_LIMIT={LIMITS.memory})"
+        elif result.exit_code != 0:
+            retry_problem = f"exited with code {result.exit_code}. Container stderr: {result.stderr}"
+        if retry_problem is None:
+            try:
+                predictions = json.loads(result.stdout)
+            except json.JSONDecodeError as e:
+                retry_problem = f"stdout is not valid JSON: {e}. Container stderr: {result.stderr}"
+        if retry_problem is not None:
+            raise Exception(
+                f"Model execution failed: first run {first_failure}. "
+                f"One-argument retry {retry_problem}"
+            )
+        logger.info(f"Model {image_ref} uses legacy one-argument stdout pattern")
+    elif result.output is not None:
         predictions = result.output
     else:
         # Legacy models print their predictions to stdout instead of writing output.json

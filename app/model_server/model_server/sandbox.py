@@ -45,6 +45,8 @@ class SandboxResult:
     exit_code: int
     # Set when output.json existed but was not valid UTF-8 JSON (output is then None).
     output_error: str | None = None
+    # True when the kernel OOM-killed the container at its memory limit.
+    oom_killed: bool = False
 
 
 class SandboxTimeout(Exception):
@@ -110,6 +112,7 @@ def run_sandboxed(
         cap_drop=["ALL"],
         security_opt=["no-new-privileges"],
         mem_limit=limits.memory,
+        memswap_limit=limits.memory,  # no extra swap: the memory limit is the real limit
         nano_cpus=int(limits.cpus * 1_000_000_000),
         pids_limit=limits.pids,
         mounts=[docker.types.Mount(target="/io", source=None, type="volume")],
@@ -122,6 +125,8 @@ def run_sandboxed(
         except (requests.exceptions.ReadTimeout, requests.exceptions.ConnectionError):
             container.kill()
             raise SandboxTimeout(f"Model exceeded {limits.timeout_seconds}s")
+        container.reload()
+        oom_killed = bool(container.attrs.get("State", {}).get("OOMKilled", False))
         stdout = container.logs(stdout=True, stderr=False).decode(errors="replace").strip()
         stderr = container.logs(stdout=False, stderr=True).decode(errors="replace").strip()
         exit_code = status.get("StatusCode", -1)
@@ -129,8 +134,9 @@ def run_sandboxed(
             text = _read_file(container, f"{RUN_DIR}/output.json")
             output = json.loads(text) if text is not None else None
         except ValueError as e:  # JSONDecodeError and UnicodeDecodeError
-            return SandboxResult(None, stdout, stderr, exit_code, output_error=f"Invalid output.json: {e}")
-        return SandboxResult(output, stdout, stderr, exit_code)
+            return SandboxResult(None, stdout, stderr, exit_code,
+                                 output_error=f"Invalid output.json: {e}", oom_killed=oom_killed)
+        return SandboxResult(output, stdout, stderr, exit_code, oom_killed=oom_killed)
     finally:
         try:
             container.remove(v=True, force=True)
