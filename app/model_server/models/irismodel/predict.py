@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 import sys
 import pandas as pd
-import mlflow.sklearn
+import joblib
 import json
 
-MODEL_PATH = "iris_model"
+MODEL_PATH = "iris_model/model.joblib"
 
 def main():
     if len(sys.argv) not in [2, 3]:
@@ -33,7 +33,7 @@ def main():
         print(f"Loaded {len(X)} samples for prediction", file=sys.stderr)
         
         # Load model
-        model = mlflow.sklearn.load_model(MODEL_PATH)
+        model = joblib.load(MODEL_PATH)
         print("Model loaded successfully", file=sys.stderr)
         
         # Make predictions

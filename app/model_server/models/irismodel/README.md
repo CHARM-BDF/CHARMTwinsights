@@ -12,7 +12,7 @@ A compatible docker image MUST:
 - `predict` should succeed when running `predict examples.json` and print (on standard output) the `json`-formatted array of predictions.
 
 **Note**: This example includes the model building in the docker container, but not as part of the docker build. It
-is perfectly valid to train a model on an external system, export it (e.g. with `saveRDS()` in R or `mlflow` in Python as shown here), copy it into the docker image, and have `predict` load and use it.
+is perfectly valid to train a model on an external system, export it (e.g. with `saveRDS()` in R or `joblib` in Python as shown here), copy it into the docker image, and have `predict` load and use it.
 
 Without being overly prescriptive, the `README.md` should provide relevant information about the model,
 including authorship, contact information, and a description or other documentation necessary for 
@@ -52,6 +52,9 @@ of Scikit-Learn's LogisticRegression classifier.
 
 ## Example Output
 ```json
-[0, 2]
+[
+  {"prediction": 0},
+  {"prediction": 1}
+]
 ```
 

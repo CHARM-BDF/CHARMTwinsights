@@ -1,24 +1,20 @@
 
-FROM python:3.10-slim
+FROM python:3.11-slim
 
 # Install system dependencies. 'build-essential' is crucial for many Python packages (numpy, scipy, etc.)
-# 'curl' is needed for Poetry installer.
 RUN apt-get update && apt-get install -y \
-    curl \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Poetry. Using the official installer script.
-# Specify a recent, stable Poetry version
-ENV POETRY_VERSION=1.8.2 
-RUN curl -sSL https://install.python-poetry.org | python3 - --version $POETRY_VERSION
-ENV PATH="/root/.local/bin:${PATH}" 
+# Install Poetry. 2.0.1 matches the services and reads lock-version 2.1.
+RUN pip install --no-cache-dir poetry==2.0.1
 
 # Set the working directory inside the container
 WORKDIR /app
 
-# Copy dependency management file (pyproject.toml)
-COPY pyproject.toml ./
+# Copy dependency management files. The lock file pins every version, so the
+# image installs the same packages on every build.
+COPY pyproject.toml poetry.lock ./
 
 # Install dependencies. --no-root is correct here.
 RUN poetry install --no-interaction --no-root --only main

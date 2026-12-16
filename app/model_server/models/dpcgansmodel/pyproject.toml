@@ -11,9 +11,28 @@ dependencies = [
     "sdv (==1.6.0)",
     "rdt (==1.9.0)",
     "dp-cgans (>=0.0.6,<0.0.7)",
-    "setuptools (>=80.9.0,<81.0.0)"
+    # Keep setuptools below 82: it removed pkg_resources, which sdv 1.6.0, rdt 1.9.0 and
+    # copulas import on load, and their classes are inside dpcgan_model.pkl.
+    "setuptools (>=80.9.0,<82.0.0)",
+    # dpcgan_model.pkl contains scikit-learn, numpy, pandas and torch objects.
+    # Keep these at versions verified to load the pickle and reproduce its samples.
+    "scikit-learn (==1.7.0)",
+    "numpy (==1.26.4)",
+    "pandas (==2.3.0)",
+    # CPU-only build from the PyTorch index (see tool.poetry.source below); the
+    # PyPI wheels bundle several GB of CUDA libraries the model never uses.
+    "torch (==2.16.0+cpu)",
+    # dp_cgans imports six without declaring it; python-dateutil no longer pulls it in.
+    "six (>=1.17.0,<2.0.0)"
 ]
 
+[tool.poetry.dependencies]
+torch = { source = "pytorch-cpu" }
+
+[[tool.poetry.source]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+priority = "explicit"
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
