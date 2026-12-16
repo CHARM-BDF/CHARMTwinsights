@@ -7,7 +7,7 @@ authors = ["Lakshmi"]
 
 
 [tool.poetry.dependencies]
-python = ">=3.10,<3.11" # Matches your Python 3.10
+python = ">=3.11,<3.12" # Matches the python:3.11-slim base image
 # The pickled model and preprocessor contain pandas, numpy, lifelines and
 # scikit-learn objects. Keep these pinned to versions verified to load them.
 pandas = "2.3.1"

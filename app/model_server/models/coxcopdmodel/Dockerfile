@@ -1,5 +1,5 @@
 
-FROM python:3.10-slim
+FROM python:3.11-slim
 
 # Install system dependencies. 'build-essential' is crucial for many Python packages (numpy, scipy, etc.)
 RUN apt-get update && apt-get install -y \
