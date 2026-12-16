@@ -52,6 +52,9 @@ of Scikit-Learn's LogisticRegression classifier.
 
 ## Example Output
 ```json
-[0, 2]
+[
+  {"prediction": 0},
+  {"prediction": 1}
+]
 ```
 
