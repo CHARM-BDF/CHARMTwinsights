@@ -8,13 +8,17 @@ authors = ["Lakshmi"]
 
 [tool.poetry.dependencies]
 python = ">=3.10,<3.11" # Matches your Python 3.10
-pandas = "2.3.1"       
+# The pickled model and preprocessor contain pandas, numpy, lifelines and
+# scikit-learn objects. Keep these pinned to versions verified to load them.
+pandas = "2.3.1"
 numpy = "1.26.4"
 lifelines = "0.30.0"
-scikit-learn = "1.6.0" 
-pyarrow = "20.0.0"      
-google-cloud-bigquery = "2.34.4" 
-PyYAML = "6.0.1"        
+scikit-learn = "1.6.0"
+# Not referenced by the pickles; free to take security updates.
+# google-cloud-bigquery is only used by the training code in twinsight_model.
+pyarrow = ">=23.0.1"
+google-cloud-bigquery = "^3.0.0"
+PyYAML = "6.0.1"
 [build-system]
 requires = ["poetry-core>=1.0.0"] # Ensure this requirement is met
 build-backend = "poetry.core.masonry.api"
