@@ -4,9 +4,14 @@ from pydantic import BaseModel, Field
 from typing import List, Any, Optional, Dict
 import httpx
 import logging
+import os
 from ..config import settings  # expects settings.model_server_url
 
 logger = logging.getLogger(__name__)
+
+# The model server runs each model for up to MODEL_TIMEOUT_SECONDS (default 600);
+# allow a little longer so the sandbox's own timeout error reaches the caller first.
+MODEL_SERVER_TIMEOUT = float(os.getenv("MODEL_TIMEOUT_SECONDS", "600")) + 30.0
 
 router = APIRouter(
     prefix="/modeling",
@@ -172,7 +177,7 @@ async def register_model(req: RegisterRequest):
     """
     url = f"{settings.model_server_url}/models"
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=MODEL_SERVER_TIMEOUT) as client:
             resp = await client.post(url, json=req.dict())
             resp.raise_for_status()
             return resp.json()
@@ -180,6 +185,12 @@ async def register_model(req: RegisterRequest):
         logger.error(f"Model server error: {e.response.text}")
         detail = e.response.text or "Error registering model"
         raise HTTPException(status_code=e.response.status_code, detail=detail)
+    except httpx.TimeoutException as e:
+        logger.error(f"Timed out registering model: {e}")
+        raise HTTPException(
+            status_code=504,
+            detail=f"Model server did not respond within {MODEL_SERVER_TIMEOUT:.0f}s (model run time limit plus margin)",
+        )
     except httpx.RequestError as e:
         logger.error(f"Error registering model: {e}")
         raise HTTPException(status_code=500, detail="Model server unreachable")
@@ -192,7 +203,7 @@ async def predict(request: PredictRequest):
     """
     url = f"{settings.model_server_url}/predict"
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=MODEL_SERVER_TIMEOUT) as client:
             resp = await client.post(url, json=request.dict())
             resp.raise_for_status()
             return resp.json()
@@ -200,6 +211,12 @@ async def predict(request: PredictRequest):
         logger.error(f"Model server error: {e.response.text}")
         detail = e.response.text or "Error making prediction"
         raise HTTPException(status_code=e.response.status_code, detail=detail)
+    except httpx.TimeoutException as e:
+        logger.error(f"Timed out making prediction: {e}")
+        raise HTTPException(
+            status_code=504,
+            detail=f"Model server did not respond within {MODEL_SERVER_TIMEOUT:.0f}s (model run time limit plus margin)",
+        )
     except httpx.RequestError as e:
         logger.error(f"Error making prediction: {e}")
         raise HTTPException(status_code=500, detail="Model server unreachable")
