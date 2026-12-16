@@ -179,10 +179,6 @@ docker compose down
 
 # Remove stored FHIR data (optional - this data takes time to regenerate)
 rm -rf hapi/postgres_data/*
-
-# For a completely fresh start, you can also remove model metadata
-# (models will be automatically re-registered on next startup)
-docker volume rm app_shared_tmp 2>/dev/null || true
 ```
 
 **Note:** The FHIR database data is persisted in `hapi/postgres_data/` to avoid having to regenerate synthetic patients every time. Model metadata is stored in MongoDB and will be automatically recreated when you restart.

@@ -200,6 +200,18 @@ You can also provide everything via API:
 
 API-provided metadata always overrides container metadata.
 
+## Runtime Contract
+
+Models run in a sandbox. Your container is started with:
+
+- **No network access.** Anything needed at runtime (weights, packages, reference data) must be baked into the image at build time.
+- **A read-only root filesystem.** Only `/io/run` and `/tmp` are writable. If a library wants a cache or home directory, point it under `/tmp` (for example `ENV HOME=/tmp` in your Dockerfile).
+- **File-based I/O.** `predict` is called as `./predict /io/run/input.json /io/run/output.json`. Read the input from the first path and write your JSON output to the second. Send logs and progress messages to stderr.
+- **No extra privileges:** all Linux capabilities dropped, no privilege escalation.
+- **Resource limits.** Defaults are 4g memory, 2 CPUs, 256 processes, a 1g `/tmp`, and a 600 second timeout. Operators can change them with the model server environment variables `MODEL_MEMORY_LIMIT`, `MODEL_CPU_LIMIT`, `MODEL_PIDS_LIMIT`, `MODEL_TMP_SIZE` and `MODEL_TIMEOUT_SECONDS`.
+
+A non-zero exit code, a missing or invalid `output.json`, or exceeding the timeout is reported as a model error.
+
 ## Input/Output Format
 
 ### Input Format

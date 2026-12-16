@@ -141,7 +141,6 @@ services:
     environment:
       - MODEL_SERVER_ONTOLOGY_MAX_BYTES=314572800  # 300MB - max size for a downloaded ontology used in reachable_from expansion
     volumes:
-      - shared_tmp:/shared-tmp
       - /var/run/docker.sock:/var/run/docker.sock
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -159,8 +158,3 @@ services:
 configs:
   hapi:
     file: ./hapi/hapi.application.yaml
-
-
-# shared_tmp is used by the model server to share files with spun-up model containers; do not remove
-volumes:
-  shared_tmp:
