@@ -1,0 +1,98 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>TwinSight Registries</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;padding:0;background:#fff}
+svg{display:block;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.ex{fill:#f3f4f6;stroke:#9ca3af;stroke-width:1.5}
+.nw{fill:#e6f6f4;stroke:#0f766e;stroke-width:1.5}
+.inner{fill:#fff;stroke:#0f766e;stroke-width:1}
+.innerx{fill:#fff;stroke:#0f766e;stroke-width:1.2}
+.ttl{font-size:16px;font-weight:700;fill:#1f2937}
+.ttl.n{fill:#0f766e}
+.subt{font-size:13px;font-style:italic;fill:#4b5563}
+.sec{font-size:11.5px;font-weight:700;letter-spacing:.08em;fill:#6b7280}
+.f{font-size:13px;fill:#1f2937}
+.f .k{font-weight:600}
+.f .v{fill:#6b7280}
+.div{stroke:#d1d5db;stroke-width:1}
+.divn{stroke:#a7d8d1;stroke-width:1}
+.lbl{font-size:12px;fill:#6b7280;paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}
+.ar{stroke:#4b5563;stroke-width:1.5;fill:none;marker-end:url(#ah)}
+.dash{stroke-dasharray:6 4}
+.bd{font-size:13px;fill:#1f2937}
+.tag{fill:#0f766e}
+.tagt{font-size:10.5px;font-weight:700;fill:#fff;letter-spacing:.04em}
+</style></head>
+<body>
+<svg width="1300" height="500" viewBox="0 0 1300 500" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/></marker>
+</defs>
+
+<!-- Legend -->
+<rect x="30" y="18" width="26" height="18" rx="4" class="ex"/>
+<text x="64" y="32" class="bd">Existing</text>
+<rect x="150" y="18" width="26" height="18" rx="4" class="nw"/>
+<text x="184" y="32" class="bd">New in v1.0</text>
+
+<!-- ============ Model Registry ============ -->
+<rect x="30" y="60" width="330" height="300" rx="8" class="ex"/>
+<text x="50" y="92" class="ttl">Model Registry</text>
+<text x="50" y="116" class="subt">how representations and analyses are computed</text>
+<line x1="30" y1="132" x2="360" y2="132" class="div"/>
+<text x="50" y="158" class="sec">MODEL</text>
+<text x="50" y="186" class="f"><tspan class="k">image</tspan><tspan class="v"> — containerized model</tspan></text>
+<text x="50" y="212" class="f"><tspan class="k">LinkML input / output spec</tspan></text>
+<rect x="42" y="230" width="306" height="114" rx="6" class="innerx"/>
+<text x="54" y="253" class="f"><tspan class="k" style="fill:#0f766e">standard I/O types</tspan></text>
+<rect x="290" y="240" width="46" height="18" rx="9" class="tag"/>
+<text x="313" y="253" class="tagt" text-anchor="middle">NEW</text>
+<text x="54" y="278" class="f"><tspan class="k">in:</tspan><tspan class="v"> Cohort (+ serialize)</tspan></text>
+<text x="54" y="302" class="f"><tspan class="k">out:</tspan><tspan class="v"> PatientSet · PatientScores ·</tspan></text>
+<text x="85" y="324" class="f"><tspan class="v">PatientVectors</tspan></text>
+
+<!-- ============ Metric Registry ============ -->
+<rect x="485" y="60" width="330" height="300" rx="8" class="nw"/>
+<text x="505" y="92" class="ttl n">Metric Registry</text>
+<text x="505" y="116" class="subt">how comparisons are made</text>
+<line x1="485" y1="132" x2="815" y2="132" class="divn"/>
+<text x="505" y="158" class="sec">METRIC</text>
+<text x="505" y="186" class="f"><tspan class="k">name / version</tspan></text>
+<text x="505" y="212" class="f"><tspan class="k">embedding model</tspan><tspan class="v"> — a registered model</tspan></text>
+<text x="505" y="238" class="f"><tspan class="k">base metric</tspan></text>
+<text x="521" y="260" class="f"><tspan class="v">cosine · inner product · L2 · L1</tspan></text>
+<text x="505" y="290" class="f"><tspan class="k">stored / query transform</tspan><tspan class="v"> — e.g. log q</tspan></text>
+<text x="505" y="316" class="f"><tspan class="k">applies-to constraint</tspan></text>
+
+<!-- ============ Embedding Registry ============ -->
+<rect x="940" y="60" width="330" height="300" rx="8" class="nw"/>
+<text x="960" y="92" class="ttl n">Embedding Registry</text>
+<text x="960" y="116" class="subt">one vector store per metric</text>
+<line x1="940" y1="132" x2="1270" y2="132" class="divn"/>
+<text x="960" y="158" class="sec">VECTORS</text>
+<text x="960" y="186" class="f"><tspan class="k">patient ref</tspan><tspan class="v">  ·  </tspan><tspan class="k">vector</tspan></text>
+<text x="960" y="212" class="f"><tspan class="k">metadata</tspan><tspan class="v"> (optional)</tspan></text>
+<rect x="952" y="236" width="306" height="108" rx="6" class="inner"/>
+<text x="966" y="262" class="f" style="fill:#0f766e;font-style:italic">embedded automatically when a</text>
+<text x="966" y="282" class="f" style="fill:#0f766e;font-style:italic">cohort is created</text>
+<text x="966" y="312" class="f" style="fill:#0f766e;font-style:italic">indexed up to 2,000-d</text>
+<text x="966" y="332" class="f" style="fill:#0f766e;font-style:italic">(4,000 at half precision)</text>
+
+<!-- Relationships -->
+<path d="M485,212 H362" class="ar"/>
+<text x="422" y="202" class="lbl" text-anchor="middle">uses</text>
+<text x="422" y="231" class="lbl" text-anchor="middle">embedding model</text>
+
+<path d="M815,212 H938" class="ar"/>
+<text x="877" y="202" class="lbl" text-anchor="middle">owns,</text>
+<text x="877" y="231" class="lbl" text-anchor="middle">indexes</text>
+
+<path d="M195,360 V392 H1105 V362" class="ar"/>
+<text x="650" y="384" class="lbl" text-anchor="middle">PatientVectors (stored for the metric)</text>
+
+<!-- Cohort bar -->
+<rect x="30" y="424" width="1240" height="48" rx="8" class="nw"/>
+<text x="650" y="453" class="bd" text-anchor="middle"><tspan font-weight="700" style="fill:#0f766e">Cohorts tie it together:</tspan> models take cohorts in; searches and PatientSet outputs create cohorts; new cohorts are embedded by every metric.</text>
+</svg>
+</body></html>

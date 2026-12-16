@@ -1,0 +1,99 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Privacy Classes</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;padding:0;background:#fff}
+svg{display:block;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+.ex{fill:#f3f4f6;stroke:#9ca3af;stroke-width:1.5}
+.nw{fill:#e6f6f4;stroke:#0f766e;stroke-width:1.5}
+.gw{fill:#fff;stroke:#6b7280;stroke-width:1.3;stroke-dasharray:6 4}
+.ttl{font-size:15px;font-weight:700;fill:#1f2937}
+.ttl.n{fill:#0f766e}
+.bd{font-size:13px;fill:#1f2937}
+.sm{font-size:12px;fill:#6b7280}
+.it{font-size:12.5px;font-style:italic;fill:#4b5563}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;fill:#1f2937}
+.lbl{font-size:12px;fill:#6b7280;paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round}
+.ar{stroke:#4b5563;stroke-width:1.5;fill:none;marker-end:url(#ah)}
+.pt{font-size:12px;font-weight:600}
+</style></head><body>
+<svg width="1300" height="390" viewBox="0 0 1300 390" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/></marker></defs>
+
+<!-- Patients -->
+<text x="40" y="44" class="sm" style="font-weight:700;letter-spacing:.08em">PATIENTS (privacy class tag)</text>
+<rect x="40" y="64" width="300" height="44" rx="8" class="ex"/>
+<text x="56" y="91" class="bd" font-weight="700">patient 1</text>
+<rect x="150" y="75" width="157" height="22" rx="11" fill="#dcfce7" stroke="#166534" stroke-opacity=".35"/>
+<text x="228" y="90" class="pt" fill="#166534" text-anchor="middle">synthetic-simulated</text>
+<rect x="40" y="120" width="300" height="44" rx="8" class="ex"/>
+<text x="56" y="147" class="bd" font-weight="700">patient 2</text>
+<rect x="150" y="131" width="157" height="22" rx="11" fill="#dcfce7" stroke="#166534" stroke-opacity=".35"/>
+<text x="228" y="146" class="pt" fill="#166534" text-anchor="middle">synthetic-simulated</text>
+<rect x="40" y="176" width="300" height="44" rx="8" class="ex"/>
+<text x="56" y="203" class="bd" font-weight="700">patient 3</text>
+<rect x="150" y="187" width="143" height="22" rx="11" fill="#fef3c7" stroke="#92400e" stroke-opacity=".35"/>
+<text x="221" y="202" class="pt" fill="#92400e" text-anchor="middle">synthetic-learned</text>
+<rect x="40" y="320" width="300" height="44" rx="8" fill="#fff" stroke="#9ca3af" stroke-width="1.3" stroke-dasharray="5 3"/>
+<text x="56" y="347" class="bd" font-weight="700">untagged</text>
+<text x="128" y="347" class="sm">→</text>
+<rect x="150" y="331" width="143" height="22" rx="11" fill="#e5e7eb" stroke="#374151" stroke-opacity=".35"/>
+<text x="221" y="346" class="pt" fill="#374151" text-anchor="middle">real-identifiable</text>
+
+<!-- bracket and two paths -->
+<path d="M340,86 H375 V198 H340 M340,142 H375" fill="none" stroke="#4b5563" stroke-width="1.5"/>
+<path d="M375,120 H398" class="ar"/>
+<path d="M375,198 V275 H398" class="ar"/>
+<text x="366" y="250" class="lbl" text-anchor="end">input cohort</text>
+
+<!-- Rule 1: patient-keyed output -->
+<rect x="400" y="36" width="360" height="170" rx="8" class="nw"/>
+<text x="418" y="62" class="ttl n">1. Patient-keyed output</text>
+<text x="418" y="93" class="mono">Patient/1</text>
+<rect x="540" y="78" width="157" height="22" rx="11" fill="#dcfce7" stroke="#166534" stroke-opacity=".35"/>
+<text x="618" y="93" class="pt" fill="#166534" text-anchor="middle">synthetic-simulated</text>
+<text x="418" y="125" class="mono">Patient/2</text>
+<rect x="540" y="110" width="157" height="22" rx="11" fill="#dcfce7" stroke="#166534" stroke-opacity=".35"/>
+<text x="618" y="125" class="pt" fill="#166534" text-anchor="middle">synthetic-simulated</text>
+<text x="418" y="157" class="mono">Patient/3</text>
+<rect x="540" y="142" width="143" height="22" rx="11" fill="#fef3c7" stroke="#92400e" stroke-opacity=".35"/>
+<text x="611" y="157" class="pt" fill="#92400e" text-anchor="middle">synthetic-learned</text>
+<text x="418" y="190" class="it">each row: its patient's class</text>
+
+<!-- Rule 2: model output -->
+<rect x="400" y="240" width="140" height="70" rx="8" class="ex"/>
+<text x="418" y="268" class="ttl">Model</text>
+<text x="418" y="290" class="sm">no network</text>
+<path d="M540,275 H578" class="ar"/>
+<rect x="580" y="226" width="180" height="98" rx="8" class="nw"/>
+<text x="596" y="252" class="ttl n">2. Other output</text>
+<rect x="596" y="264" width="143" height="22" rx="11" fill="#fef3c7" stroke="#92400e" stroke-opacity=".35"/>
+<text x="667" y="279" class="pt" fill="#92400e" text-anchor="middle">synthetic-learned</text>
+<text x="596" y="310" class="it">strictest of input cohort</text>
+
+<!-- Response -->
+<rect x="820" y="36" width="250" height="288" rx="8" class="nw"/>
+<text x="838" y="64" class="ttl n">Response</text>
+<text x="838" y="94" class="mono">privacy_class:</text>
+<rect x="838" y="102" width="143" height="22" rx="11" fill="#fef3c7" stroke="#92400e" stroke-opacity=".35"/>
+<text x="909" y="117" class="pt" fill="#92400e" text-anchor="middle">synthetic-learned</text>
+<text x="838" y="143" class="sm">(strictest of rows)</text>
+<text x="838" y="178" class="mono">results[].privacy_class</text>
+<text x="838" y="210" class="mono">provenance: [...]</text>
+<text x="838" y="242" class="mono">notice: "..."</text>
+<text x="838" y="298" class="it">labels set by TwinSight,</text>
+<text x="838" y="315" class="it">never by the model</text>
+<path d="M760,120 H818" class="ar"/>
+<path d="M760,275 H818" class="ar"/>
+
+<!-- Gateway -->
+<rect x="1110" y="90" width="170" height="180" rx="8" class="gw"/>
+<text x="1124" y="118" class="ttl">Deployer gateway</text>
+<text x="1124" y="137" class="sm">(optional policies)</text>
+<text x="1124" y="164" class="sm" style="fill:#1f2937">· small-count floors</text>
+<text x="1124" y="184" class="sm" style="fill:#1f2937">· aggregate-only views</text>
+<text x="1124" y="204" class="sm" style="fill:#1f2937">· vector export limits</text>
+<text x="1124" y="238" class="it" style="font-weight:600">TwinSight labels,</text>
+<text x="1124" y="256" class="it" style="font-weight:600">the deployer enforces.</text>
+<path d="M1070,180 H1108" class="ar"/>
+</svg></body></html>
